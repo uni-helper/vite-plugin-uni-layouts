@@ -1,7 +1,7 @@
 {
   "name": "@uni-helper/vite-plugin-uni-layouts",
   "type": "module",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "packageManager": "pnpm@12.16.1",
   "devEngines": {
     "runtime": {
@@ -70,11 +70,11 @@
     }
   },
   "dependencies": {
+    "@uni-helper/jsonu": "catalog:",
     "@uni-helper/uni-env": "catalog:",
     "@vue/compiler-sfc": "catalog:",
     "ast-kit": "catalog:",
     "chokidar": "catalog:",
-    "jsonc-parser": "catalog:",
     "magic-string": "catalog:",
     "scule": "catalog:",
     "tinyglobby": "catalog:"

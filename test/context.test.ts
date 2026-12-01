@@ -309,3 +309,22 @@ it('warn about a nested layout tag', async () => {
   expect(warn).toHaveBeenCalledOnce()
   expect(warn.mock.calls[0][0]).toContain('directly under <template>')
 })
+
+it('keeps transforming pages while pages.json is temporarily invalid', async () => {
+  const broken = new Context(
+    resolveOptions({
+      cwd: resolve(__dirname, 'fixtures'),
+    }),
+  )
+  broken.pageJsonPath = 'src/pages-invalid.json'
+  // 先读一次坏文件：reloadPages 吞掉错误，页面列表为空
+  broken.reloadPages()
+  expect(broken.pages).toEqual([])
+
+  // 页面列表为空时 transform 再次读取；坏文件不能让编译直接失败
+  const code = await broken.transform(
+    `<template><div>hello</div></template>`,
+    `${broken.options.cwd}/src/pages/index/index.vue`,
+  )
+  expect(code).toBeUndefined()
+})

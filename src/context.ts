@@ -196,9 +196,10 @@ export class Context {
       this.warnNoLayouts()
       return
     }
-    // no pages
+    // no pages: reuse the reload path so a half-saved pages.json keeps the
+    // previous list instead of failing every page transform
     if (!this.pages?.length)
-      this.pages = loadPagesJson(this.pageJsonPath, this.options.cwd)
+      this.reloadPages()
 
     const page = getTarget(
       path,

@@ -1,0 +1,7 @@
+{
+  "pages": [
+    { "path": "pages/index/index" },
+    // #ifdef H5
+    { "path": "pages/index/broken" }
+  ]
+}

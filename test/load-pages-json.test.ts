@@ -27,13 +27,20 @@ describe('duplicated page entries', () => {
   })
 })
 
+it('load pages reports the file path on a syntax error', () => {
+  const cwd = resolve(__dirname, 'fixtures')
+  expect(() => loadPagesJson('src/pages-invalid.json', cwd)).toThrow(
+    /Failed to parse .*pages-invalid\.json: 未闭合的 #ifdef/,
+  )
+})
+
 describe('parsePagesJson', () => {
   it('ifdef APP-PLUS', () => {
     const jsonString = `{
       "pages": [
         // #ifdef APP-PLUS
         {
-          "path": "pages/index/index",
+          "path": "pages/index/index"
         }
         // #endif
       ]
@@ -54,7 +61,7 @@ describe('parsePagesJson', () => {
       "pages": [
         // #ifdef APP
         {
-          "path": "pages/index/index",
+          "path": "pages/index/index"
         }
         // #endif
       ]
@@ -79,7 +86,7 @@ describe('parsePagesJson', () => {
       "pages": [
         // #ifdef H5
         {
-          "path": "pages/index/index",
+          "path": "pages/index/index"
         }
         // #endif
       ]
@@ -98,35 +105,55 @@ describe('parsePagesJson', () => {
   it('ifndef and ||', () => {
     const jsonString = `{
       "pages": [
-        {
-          // #ifdef H5 || MP-WEIXIN
-          "path": "pages/index/index"
-          // #endif
-          // #ifndef H5 || MP-WEIXIN
-          "path": "pages/index/index1"
-          // #endif
-        }
+        // #ifdef H5 || MP-WEIXIN
+        { "path": "pages/index/index" },
+        // #endif
+        // #ifndef H5 || MP-WEIXIN
+        { "path": "pages/index/index1" },
+        // #endif
+        { "path": "pages/index/shared" }
       ]
     }`
     expect(parsePagesJson(jsonString, 'WEB')).toEqual({
       pages: [
-        {
-          path: 'pages/index/index',
-        },
+        { path: 'pages/index/index' },
+        { path: 'pages/index/shared' },
       ],
     })
     expect(parsePagesJson(jsonString, 'MP-WEIXIN')).toEqual({
       pages: [
-        {
-          path: 'pages/index/index',
-        },
+        { path: 'pages/index/index' },
+        { path: 'pages/index/shared' },
       ],
     })
     expect(parsePagesJson(jsonString, 'MP-ALIPAY')).toEqual({
       pages: [
-        {
-          path: 'pages/index/index1',
-        },
+        { path: 'pages/index/index1' },
+        { path: 'pages/index/shared' },
+      ],
+    })
+  })
+  it('ifdef with && and !', () => {
+    const jsonString = `{
+      "pages": [
+        // #ifdef APP && VUE3
+        { "path": "pages/app/vue3" },
+        // #endif
+        // #ifdef APP && !VUE3
+        { "path": "pages/app/vue2" },
+        // #endif
+        { "path": "pages/shared" }
+      ]
+    }`
+    expect(parsePagesJson(jsonString, 'APP-PLUS')).toEqual({
+      pages: [
+        { path: 'pages/app/vue3' },
+        { path: 'pages/shared' },
+      ],
+    })
+    expect(parsePagesJson(jsonString, 'H5')).toEqual({
+      pages: [
+        { path: 'pages/shared' },
       ],
     })
   })
@@ -186,29 +213,14 @@ describe('parsePagesJson', () => {
       ],
     })
   })
-  it('unbalanced ifdef', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  it('unbalanced ifdef throws a readable error', () => {
     const jsonString = `{
       "pages": [
-        {
-          "path": "pages/index/index"
-        },
+        { "path": "pages/index/index" },
         // #ifdef APP-PLUS
-        {
-          "path": "pages/app/index"
-        }
+        { "path": "pages/app/index" }
       ]
     }`
-    expect(parsePagesJson(jsonString, 'H5')).toEqual({
-      pages: [
-        {
-          path: 'pages/index/index',
-        },
-      ],
-    })
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('unbalanced #ifdef'),
-    )
-    warn.mockRestore()
+    expect(() => parsePagesJson(jsonString, 'H5')).toThrow(/未闭合的 #ifdef/)
   })
 })

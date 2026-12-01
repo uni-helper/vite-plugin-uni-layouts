@@ -4,9 +4,9 @@ import type { Page, ResolvedOptions, UserOptions } from './types'
 import { existsSync, readFileSync } from 'node:fs'
 import path, { dirname, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
+import { parse as parseJsonu } from '@uni-helper/jsonu'
 import { parse as VueParser } from '@vue/compiler-sfc'
 import { babelParse } from 'ast-kit'
-import { parse as jsonParse } from 'jsonc-parser'
 import { normalizePath } from 'vite'
 import { virtualModuleId } from './constant'
 
@@ -45,11 +45,22 @@ export function resolveOptions(userOptions: UserOptions = {}): ResolvedOptions {
 }
 
 export function loadPagesJson(path = 'src/pages.json', cwd = process.cwd()): Page[] {
-  const pagesJsonRaw = readFileSync(resolve(cwd, path), {
+  const pagesJsonPath = resolve(cwd, path)
+  const pagesJsonRaw = readFileSync(pagesJsonPath, {
     encoding: 'utf-8',
   })
 
-  const { pages = [], subPackages = [] } = parsePagesJson(pagesJsonRaw, process.env.UNI_PLATFORM || '')
+  let parsed: Record<string, any>
+  try {
+    parsed = parsePagesJson(pagesJsonRaw, process.env.UNI_PLATFORM || '')
+  }
+  catch (error) {
+    // 没有文件路径的语法错误看不出是哪个 pages.json 的问题
+    throw new Error(`[vite-plugin-uni-layouts] Failed to parse ${pagesJsonPath}: ${error instanceof Error
+      ? error.message
+      : error}`, { cause: error })
+  }
+  const { pages = [], subPackages = [] } = parsed
 
   const loadedPages = [
     ...pages,
@@ -92,101 +103,24 @@ function warnDuplicatePages(pages: Page[]): void {
 /**
  * parsePagesJson
  * The `parsePagesJson` exported by `@dcloudio/uni-cli-shared` does not support parsing `subPackage` in the miniProgram environment.
- * Therefore, a custom parsePagesJson implementation is provided here.
+ * 条件编译（#ifdef / #ifndef / #else / #endif，以及 ||、&&、! 和括号）由 @uni-helper/jsonu 处理。
  * @param content The content of the pages.json file.
  * @param platform The platform to target.
  * @returns The parsed pages.json object.
  */
 export function parsePagesJson(content: string, platform: string): Record<string, any> {
-  return jsonParse(preprocess(content, platform))
-}
-
-function getPlatformContext(platform: string): Record<string, boolean> {
-  const ctx: Record<string, boolean> = {
-    VUE3: true,
-  }
-  const p = platform.toUpperCase()
-  if (p) {
-    ctx[p] = true
-    // uni accepts "mp-weixin" and "mp_weixin" as the same platform
-    ctx[p.replace(/-/g, '_')] = true
-    if (p.startsWith('APP-'))
-      ctx.APP = true
-
-    if (p.startsWith('MP-'))
-      ctx.MP = true
-
-    if (p === 'H5' || p === 'WEB') {
-      ctx.H5 = true
-      ctx.WEB = true
-    }
-  }
-  return ctx
-}
-
-function evaluate(condition: string, context: Record<string, boolean>): boolean {
-  const code = condition.replace(/[\w$-]+/g, (match) => {
-    if (match === 'true' || match === 'false')
-      return match
-    return context[match] ? 'true' : 'false'
-  })
-  try {
-    // eslint-disable-next-line no-new-func
-    return new Function(`return !!(${code})`)()
-  }
-  catch {
-    return false
-  }
-}
-
-function preprocess(content: string, platform: string): string {
-  const context = getPlatformContext(platform)
-  const lines = content.split('\n')
-  const result: string[] = []
-  const stack: boolean[] = []
-
-  const shouldInclude = (): boolean => stack.every(v => v)
-
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (trimmed.startsWith('//')) {
-      const comment = trimmed.substring(2).trim()
-      if (comment.startsWith('#ifdef')) {
-        stack.push(evaluate(comment.substring(6).trim(), context))
-        result.push('')
-        continue
-      }
-      if (comment.startsWith('#ifndef')) {
-        stack.push(!evaluate(comment.substring(7).trim(), context))
-        result.push('')
-        continue
-      }
-      if (comment.startsWith('#else')) {
-        // a block holds at most one #else (uni has no #elif), so flipping the
-        // innermost entry turns the group into a 2-way switch
-        stack[stack.length - 1] = !stack[stack.length - 1]
-        result.push('')
-        continue
-      }
-      if (comment.startsWith('#endif')) {
-        stack.pop()
-        result.push('')
-        continue
-      }
-    }
-
-    if (shouldInclude())
-      result.push(line)
-    else
-      result.push('')
-  }
-
-  if (stack.length) {
-    console.warn(
-      '[vite-plugin-uni-layouts] unbalanced #ifdef/#ifndef in pages.json, the pages after it are ignored',
-    )
-  }
-  return result.join('\n')
+  const name = platform.toUpperCase()
+  const defines = [
+    name.replace(/-/g, '_'),
+    'VUE3',
+  ]
+  if (name.startsWith('APP-'))
+    defines.push('APP')
+  if (name.startsWith('MP-'))
+    defines.push('MP')
+  if (name === 'H5' || name === 'WEB')
+    defines.push('H5', 'WEB')
+  return parseJsonu(content).evaluate<Record<string, any>>(name, defines)
 }
 
 export function getTarget(

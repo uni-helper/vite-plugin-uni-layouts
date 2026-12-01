@@ -194,6 +194,36 @@ definePage({
 }
 ```
 
+`#else` 表示反向分支：
+
+```json
+{
+  "pages": [
+    // #ifdef APP
+    { "path": "pages/index/index", "layout": "nativeHome" },
+    // #else
+    { "path": "pages/index/index", "layout": "webHome" },
+    // #endif
+    { "path": "pages/about/about" }
+  ]
+}
+```
+
+表达式支持 4 种写法：
+
+- `||`：任一平台成立即生效。
+- `&&`：全部平台成立才生效。
+- `!`：取反。
+- 括号：改变优先级。
+
+平台名大小写敏感。插件读取 `pages.json` 时自动注入 3 类标识：
+
+- 当前平台，例如 `MP-WEIXIN`。
+- 下划线写法，例如 `MP_WEIXIN`。
+- 平台组与别名：`APP`、`MP`、`H5`、`WEB`，以及 `VUE3`。
+
+`pages.json` 本身必须是合法 JSON：每个分支之间也写逗号。插件读取失败时会抛错，错误信息带文件路径。开发时编辑器保存到一半，插件保留上一次有效的页面列表，不中断编译。
+
 如果使用 `@uni-helper/vite-plugin-uni-pages`，可以使用 `definePage` 的函数式写法。
 
 ```vue
@@ -526,6 +556,16 @@ watch(layoutName, () => {
 v0.3 起标签改名为 `<uh-uni-layout>`。旧名字 `uni-layout` 是 uni-app H5 的内置自定义元素，编译器会把它当普通元素，具名插槽的 `<template>` 永远拿不到 codegen，于是 H5 报 `Cannot read properties of undefined (reading 'type')`（dev 下是 `Codegen node is missing for element/if/for node`）。把标签改成 `<uh-uni-layout>` 即可，插件遇到旧标签会 warning 提醒。
 
 ## 破坏性更新
+
+### 0.4
+
+`pages.json` 的读取改用 `@uni-helper/jsonu`。条件编译的行为有 3 点变化：
+
+- 新增 `&&`、`!` 和括号。以前只认 `||`。
+- 新增 `#else`。以前把 `#else` 当普通注释，两个分支同时生效。
+- `pages.json` 语义错误时抛错。以前把没闭合的 `#ifdef` 打一条 warning，并丢掉后面的页面。现在两条输入都报错：指令不成对、`pages.json` 不是合法 JSON（含尾逗号、BOM）。
+
+开发时 `pages.json` 临时无效不再中断编译，插件保留上一次有效的页面列表。
 
 ### 0.3
 

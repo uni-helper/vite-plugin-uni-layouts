@@ -229,6 +229,9 @@ catalogs:
     '@types/node':
       specifier: ^26.6.6
       version: 26.6.6
+    '@uni-helper/jsonu':
+      specifier: ^0.1.1
+      version: 0.1.1
     '@uni-helper/plugin-uni':
       specifier: ^0.1.0
       version: 0.1.0
@@ -256,9 +259,6 @@ catalogs:
     eslint:
       specifier: ^10.14.0
       version: 10.14.0
-    jsonc-parser:
-      specifier: ^3.3.1
-      version: 3.3.1
     magic-string:
       specifier: ^1.4.5
       version: 1.4.5
@@ -296,6 +296,9 @@ importers:
 
   .:
     dependencies:
+      '@uni-helper/jsonu':
+        specifier: 'catalog:'
+        version: 0.1.1
       '@uni-helper/uni-env':
         specifier: 'catalog:'
         version: 0.3.3
@@ -311,9 +314,6 @@ importers:
       chokidar:
         specifier: 'catalog:'
         version: 3.6.0
-      jsonc-parser:
-        specifier: 'catalog:'
-        version: 3.3.1
       magic-string:
         specifier: 'catalog:'
         version: 1.4.5
@@ -2553,6 +2553,9 @@ packages:
   '@typescript-eslint/visitor-keys@8.72.0':
     resolution: {integrity: sha512-E2mroviasaWecDzTGiGMtuEguuLVOeRggnrIn93CJuxYJzQBHbyymlT08aVQydbBal5538o+JkBKXh2sRuCyIA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@uni-helper/jsonu@0.1.1':
+    resolution: {integrity: sha512-QF6m6FYVbmcaD4yw22DVWRIER1mYkwWSCDiL36nQgPFA/05TCfrKQPJ/Jj9zFA20o3jcSpfbH6iMoVx+QPB95Q==}
 
   '@uni-helper/plugin-uni@0.1.0':
     resolution: {integrity: sha512-hBPUjoQc/SgqKsyGUl0fJiL+dDwLPhf2es1PJdsXcxHyOujoBP2+D4z5ie+Q72wVwKtTsQSP3tSjww/63JRmbA==}
@@ -5941,18 +5944,22 @@ packages:
   yuku-ast@0.19.0:
     resolution: {integrity: sha512-PyCsiScaelhxBGzL8dyeJkLqvRZycoh78R31Vrt/WqYrm0hMFoKwIw/X7Dx5mBKLWAMlV9I9HEyBOHnj2gZVyw==}
     engines: {node: '>=14.18.0'}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-codegen@0.19.0:
     resolution: {integrity: sha512-uymAKHjDuaP4BEpkXC/BSLz4DUEF5oArZ5AuD3888nb2miChjWSgpPdojEJxm3pjpXkgUaCRJQyNAbnMN33wHg==}
     engines: {node: '>=14.18.0'}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-core@0.19.0:
     resolution: {integrity: sha512-kYK9e1XdfirNhkipzW0wmMcSWcVF/CWnuugodfVYRCUwvoBefweL9HzB96OiKEhsx78V5WbUxbJqlizMX869Qg==}
     engines: {node: '>=14.18.0'}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-parser@0.19.0:
     resolution: {integrity: sha512-XrBh9ZiQK5mJVRxZBAvD6LwRyAYrK3MFtH3+onyuxFL5hFD44EC3QOmIC1FjTj6H2MMwq46/NAI+NZxLZPZgxg==}
     engines: {node: '>=14.18.0'}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
@@ -8700,6 +8707,8 @@ snapshots:
     dependencies:
       '@typescript-eslint/types': 8.72.0
       eslint-visitor-keys: 5.0.1
+
+  '@uni-helper/jsonu@0.1.1': {}
 
   '@uni-helper/plugin-uni@0.1.0(@dcloudio/vite-plugin-uni@3.0.0-alpha-5030320261021002(postcss@8.5.31)(rollup@4.65.0)(supports-color@8.1.1)(vite@5.4.21(@types/node@26.6.6)(terser@5.51.2))(vue@3.4.38(typescript@6.0.3)))':
     dependencies:
