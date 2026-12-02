@@ -119,10 +119,21 @@ pnpm build → pnpm build:play:h5 → pnpm build:play:mp-weixin → pnpm lint �
 
 ## 发布
 
-仅维护者操作：
+仅维护者操作。发布只用 `pnpm release`，不得手动改版本号、手动打 tag 或手动 `npm publish`。
 
-1. `pnpm release` 调用 `bumpp`，改版本号、提交并打 `v*` tag 后推送。
-2. tag 推送后 `.github/workflows/release.yml` 触发：用 changelogithub 创建 GitHub Release，再 `pnpm publish --access public` 发布到 npm。
+1. 确认 `main` 已推送，CI 全绿。
+2. 运行 `pnpm release`，选择版本号。破坏性更新选 major，新增能力选 minor，修复选 patch。
+3. `bumpp` 改 `package.json` 的版本，提交 `chore: release vX.Y.Z`，打 `vX.Y.Z` tag，推送提交和 tag。
+4. tag 推送后 `.github/workflows/release.yml` 触发：用 changelogithub 创建 GitHub Release，再 `pnpm publish --access public` 发布到 npm。
+
+npm 有传播延迟。元数据先到，tarball 约 5 到 10 分钟后可下载。期间 `npm i` 报 `ETARGET`。用下面的命令确认，返回 `200` 表示可以安装：
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" \
+  "https://registry.npmjs.org/@uni-helper/vite-plugin-uni-layouts/-/vite-plugin-uni-layouts-X.Y.Z.tgz"
+```
+
+发版前先写好 README 的「破坏性更新」小节。
 
 ## 行为准则
 

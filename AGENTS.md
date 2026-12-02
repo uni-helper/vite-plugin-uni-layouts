@@ -27,10 +27,31 @@ pnpm dev:play:h5             # pnpm -C playground run dev:h5
 pnpm dev:play:mp-weixin      # pnpm -C playground run dev:mp-weixin
 pnpm build:play:h5           # 构建 playground 的 H5 产物
 pnpm build:play:mp-weixin    # 构建 playground 的小程序产物
-pnpm release                 # 维护者发布：bumpp
+pnpm release                 # 维护者发布：bumpp 改版本、提交、打 tag 并推送
 ```
 
 playground 自己的类型检查在 `playground` 目录下跑 `pnpm typecheck`（`vue-tsc --noEmit`）。
+
+## 发布
+
+发布只用 `pnpm release`。不得手动改 `package.json` 的版本，不得手动 `git tag`，不得手动 `npm publish`。
+
+1. 确认 `main` 上改动已推送，CI 全绿。
+2. 运行 `pnpm release`。
+3. 选择版本号。破坏性更新选 major，新增能力选 minor，修复选 patch。
+4. bumpp 完成 4 个动作：改 `package.json` 的版本、提交 `chore: release vX.Y.Z`、打 `vX.Y.Z` tag、推送提交和 tag。
+5. tag 推送后 `.github/workflows/release.yml` 自动运行：changelogithub 建 GitHub Release，`pnpm publish --access public` 发到 npm。
+
+发布后 npm 有传播延迟。元数据先到，tarball 约 5 到 10 分钟后可下载。期间 `npm i` 会报 `ETARGET`。确认方法：
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" \
+  "https://registry.npmjs.org/@uni-helper/vite-plugin-uni-layouts/-/vite-plugin-uni-layouts-X.Y.Z.tgz"
+```
+
+返回 `200` 表示可以安装。
+
+README 的「破坏性更新」小节要在发版前写好，不得在发版后补。
 
 ## 架构
 
@@ -50,7 +71,7 @@ playground 自己的类型检查在 `playground` 目录下跑 `pnpm typecheck`�
 
 - **布局名推导**（scan.ts）：文件名为 `index` 时取父目录名；目录段逐段与文件名段比对（scule `splitByCase`，大小写不敏感），相同的段及之后丢弃，剩余目录段 + 文件名段拼出 pascalName，`name` 是 camelCase，注册的组件名是 `layout-{kebabName}-uni`。页面配置里写的是 `name`（camelCase）。
 - **页面匹配**（utils.ts `getTarget`）：只处理 `.vue` / `.nvue`；路径在 `src/` 下则相对 `src` 解析，去扩展名后与 pages.json 的 `path`（含 subPackages 的 `root` 前缀）比对。uni-pages 0.6 生成的分包条目正好是 `root` + 页面相对分包的 `path`，拼起来等于源码相对 `src` 的位置。
-- **pages.json 条件编译**（utils.ts `parsePagesJson`）：由 `@uni-helper/jsonu` 求值，支持 `#ifdef` / `#ifndef` / `#else` / `#endif`、`||`、`&&`、`!` 和括号，可以嵌套。平台取 `process.env.UNI_PLATFORM`，额外注入 `VUE3`、下划线写法、`APP` / `MP` 组和 `H5` / `WEB` 别名。`pages.json` 本身必须是合法 JSON（分支之间也要写逗号）；语法错误、指令不成对时抛错，错误信息带文件路径。`loadPagesJson` 抛错，`Context.reloadPages` 吞掉错误并保留上一次的页面列表，`transform` 也走 `reloadPages`，所以编辑器保存到一半不会中断编译。
+- **pages.json 条件编译**（utils.ts `parsePagesJson`）：由 `@uni-helper/jsonu` 求值，支持 `#ifdef` / `#ifndef` / `#else` / `#endif`、`||`、`&&`、`!` 和括号，可以嵌套。平台取 `process.env.UNI_PLATFORM`，额外注入下划线写法、`APP` / `MP` 组和 `H5` / `WEB` 别名。Vue 版本默认 `VUE3`，`process.env.UNI_USING_VUE3 === 'false'` 时注入 `VUE2`。`pages.json` 本身必须是合法 JSON（分支之间也要写逗号）；语法错误、指令不成对时抛错，错误信息带文件路径。`loadPagesJson` 抛错，`Context.reloadPages` 吞掉错误并保留上一次的页面列表，`transform` 也走 `reloadPages`，所以编辑器保存到一半不会中断编译。
 - **layout 字段语义**（context.ts）：缺省 → 用选项 `layout`（默认 `default`）；字段类型是 `string | false`，运行时还接受 `true`，直接当 `default`，不经过选项；`false` → 禁用静态布局，走 `<uh-uni-layout>` 动态分支；不是字符串/布尔的其它值（手写 pages.json 的 `null` 之类）→ warn 一次并退回 `layout` 选项的默认布局；字符串找不到对应布局（camel 和 kebab 两种写法都查）→ warn（带页面路径和布局名；名字等于 `layout` 选项时说明用的是默认布局），页面原样返回、不套布局；空串 → 静默原样返回。布局目录扫不到任何布局 → 每次重新扫描后 warn 一次（带目录路径），所有页面都不套布局。
 - **模板改写**：非禁用页面把整个 `<template>` 内容包进 `<layout-{kebabName}-uni>`；页面模板顶层的 `<page-meta>` 会被提到布局组件前面（`<page-meta>` 只有作为页面第一个节点才生效），`layout: false` 的页面不动。`utils.ts` 的 `findLayoutRefName` 扫 script setup 顶层声明：`const x = useUhUniLayoutRef()`（名字任意；页面从 `virtual:uni-layouts` 以外的地方 import 同名函数时不算，没写 import 的裸调用照旧认，留给 auto-import）或旧的 `const uniLayout = ref()` / `shallowRef()`，命中就给包裹标签加 `ref="<变量名>"`，动态分支也加（页面在 `<uh-uni-layout>` 上自己写了 `ref` 时不加，避免重复属性）。小程序编译器只认 setup 绑定里的名字，所以不能靠 `$refs` 或运行时注册（`uni-mp-vue` 的 `setTemplateRef` 对字符串只在 `hasOwn(setupState, name)` 时写入，`instance.refs` 从不写）。`<uh-uni-layout>` 动态分支按平台分叉：小程序端展开成每个布局的 `v-if` / `v-else-if` 链，条件是 `(绑定表达式) === '布局名'` 或它的 kebab 写法（括号不能省，否则三元表达式会把比较吃进自己的分支），H5 端生成 `<component is="layout-{kebab}-uni">`；静态 `name` 也在构建期解析成同一个 kebab 组件名，找不到布局时 warn 并保留原值。布局组件按 kebab 名注册，camelCase 名额外注册一个别名，H5 的 `:is` 直接拿绑定值也能命中。
 - **main 注入很脆**（context.ts `importLayoutComponents`）：用正则 `/(createApp[\s\S]*?)(return\s\{\s*app)/` 往 createApp 调用里插 `app.component(...)`，依赖 main 文件的书写形状；匹配不到时 warn 并返回 `undefined`，main 保持原样。追加 import 时前后都补换行，文件结尾没有换行也不会把 import 粘到上一行。全局注册还有 `virtual:uni-layouts` 一条路（默认导出的 install 插件逐个 `app.component`）。

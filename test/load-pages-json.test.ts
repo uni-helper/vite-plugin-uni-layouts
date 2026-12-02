@@ -224,3 +224,50 @@ describe('parsePagesJson', () => {
     expect(() => parsePagesJson(jsonString, 'H5')).toThrow(/未闭合的 #ifdef/)
   })
 })
+
+describe('vue version defines', () => {
+  const source = `{
+    "pages": [
+      // #ifdef VUE3
+      { "path": "pages/vue3" },
+      // #endif
+      // #ifdef VUE2
+      { "path": "pages/vue2" },
+      // #endif
+      { "path": "pages/shared" }
+    ]
+  }`
+
+  it('defaults to VUE3 when the flag is unset', () => {
+    vi.stubEnv('UNI_USING_VUE3', undefined as unknown as string)
+    expect(parsePagesJson(source, 'H5')).toEqual({
+      pages: [
+        { path: 'pages/vue3' },
+        { path: 'pages/shared' },
+      ],
+    })
+    vi.unstubAllEnvs()
+  })
+
+  it('injects VUE2 only when explicitly declared', () => {
+    vi.stubEnv('UNI_USING_VUE3', 'false')
+    expect(parsePagesJson(source, 'H5')).toEqual({
+      pages: [
+        { path: 'pages/vue2' },
+        { path: 'pages/shared' },
+      ],
+    })
+    vi.unstubAllEnvs()
+  })
+
+  it('keeps VUE3 for an explicit true', () => {
+    vi.stubEnv('UNI_USING_VUE3', 'true')
+    expect(parsePagesJson(source, 'H5')).toEqual({
+      pages: [
+        { path: 'pages/vue3' },
+        { path: 'pages/shared' },
+      ],
+    })
+    vi.unstubAllEnvs()
+  })
+})

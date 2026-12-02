@@ -112,8 +112,13 @@ export function parsePagesJson(content: string, platform: string): Record<string
   const name = platform.toUpperCase()
   const defines = [
     name.replace(/-/g, '_'),
-    'VUE3',
   ]
+  // Vue 3 是默认：uni-app 3 的 preprocess context 无条件置 VUE3 = true。
+  // 只有显式声明 Vue 2 时才注入 VUE2，避免 Vue 2 项目的 #ifdef VUE3 误判为真。
+  // 显式声明指 UNI_USING_VUE3 === 'false'。
+  defines.push(process.env.UNI_USING_VUE3 === 'false'
+    ? 'VUE2'
+    : 'VUE3')
   if (name.startsWith('APP-'))
     defines.push('APP')
   if (name.startsWith('MP-'))
