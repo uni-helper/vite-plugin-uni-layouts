@@ -167,3 +167,16 @@ it('ignores files outside the layouts directory', async () => {
 
   expect(reloaded).toEqual([])
 })
+
+it('ignores page files whose name only ends with pages.json', async () => {
+  const ctx = createContext()
+  ctx.pageJsonPath = 'pages.json'
+  const { watcher, handlers } = createWatcher()
+  await ctx.setupWatcher(watcher)
+  const reload = vi.spyOn(ctx, 'reloadPages')
+
+  await expect(handlers.change(resolve(cwd, 'mypages.json'))).resolves.toBeUndefined()
+
+  expect(reload).not.toHaveBeenCalled()
+  reload.mockRestore()
+})

@@ -29,3 +29,26 @@ it('getTarget:test', () => {
   const page = getTarget(`${cwd}/src/pages/index/test.vue`, pages, 'test', cwd)
   expect(page).toEqual(pages[1])
 })
+
+it('getTarget:uvue', () => {
+  const page = getTarget(`${cwd}/pages/index/index.uvue`, pages, 'default', cwd)
+  expect(page).toMatchObject({
+    path: 'pages/index/index',
+    layout: 'default',
+  })
+})
+
+it('getTarget:src-like sibling directory', () => {
+  const page = getTarget(
+    `${cwd}/src-extra/pages/index/index.vue`,
+    [
+      { path: 'src-extra/pages/index/index' },
+    ],
+    'default',
+    cwd,
+  )
+  expect(page).toMatchObject({
+    path: 'src-extra/pages/index/index',
+    layout: 'default',
+  })
+})

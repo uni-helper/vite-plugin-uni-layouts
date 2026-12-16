@@ -1,4 +1,5 @@
 import path from 'node:path'
+import process from 'node:process'
 import { expect, it } from 'vitest'
 import { resolveOptions } from '../src/utils'
 
@@ -23,4 +24,18 @@ it('resolve the declaration file path', () => {
   expect(resolveOptions({ cwd }).dts).toBe(path.resolve(cwd, 'src/uni-layouts.d.ts'))
   expect(resolveOptions({ cwd, dts: 'src/types/layouts.d.ts' }).dts).toBe(path.resolve(cwd, 'src/types/layouts.d.ts'))
   expect(resolveOptions({ cwd, dts: false }).dts).toBe(false)
+})
+
+it('uses defaults when options are explicitly undefined', () => {
+  const options = resolveOptions({
+    layout: undefined,
+    layoutDir: undefined,
+    cwd: undefined,
+    dts: undefined,
+  })
+
+  expect(options.layout).toBe('default')
+  expect(options.layoutDir).toBe('src/layouts')
+  expect(options.cwd).toBe(process.cwd())
+  expect(options.dts).toBe(path.resolve(process.cwd(), 'src/uni-layouts.d.ts'))
 })

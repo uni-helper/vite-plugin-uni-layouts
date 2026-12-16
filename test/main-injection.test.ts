@@ -44,6 +44,23 @@ it('warns and changes nothing without the injection point', async () => {
   warn.mockRestore()
 })
 
+it('leaves the main file alone when there are no layouts', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const ctx = createContext()
+  ctx.layouts = []
+
+  expect(await ctx.importLayoutComponents(
+    'export default { app }',
+    `${cwd}/src/main.ts`,
+  )).toBeUndefined()
+  expect(await ctx.importLayoutComponents(
+    'const app = createApp(App)\nreturn { app }',
+    `${cwd}/src/main.ts`,
+  )).toBeUndefined()
+  expect(warn).not.toHaveBeenCalled()
+  warn.mockRestore()
+})
+
 it('keeps a replacement pattern in a layout name literal', async () => {
   const ctx = createContext()
   // `$1` would be read as a capture group in a string replacement

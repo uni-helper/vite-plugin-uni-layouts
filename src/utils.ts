@@ -2,19 +2,19 @@ import type { SFCDescriptor } from '@vue/compiler-sfc'
 import type { ViteDevServer } from 'vite'
 import type { Page, ResolvedOptions, UserOptions } from './types'
 import { existsSync, readFileSync } from 'node:fs'
-import path, { dirname, join, relative, resolve, sep } from 'node:path'
+import path, { dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { parse as parseJsonu } from '@uni-helper/jsonu'
 import { parse as VueParser } from '@vue/compiler-sfc'
 import { babelParse } from 'ast-kit'
 import { normalizePath } from 'vite'
-import { virtualModuleId } from './constant'
-
-function slash(str: string): string {
-  return str.replace(/\\|\//g, sep)
-}
+import { layoutExtensions, pageExtensions, virtualModuleId } from './constant'
+import { isUniAppX, isUniAppXVapor } from './uni-app-x'
 
 export function getPageJsonPath(cwd = process.cwd()): 'src/pages.json' | 'pages.json' {
+  // uni-app-x uses the project root structure. pages.json lives in the root.
+  if (isUniAppX())
+    return 'pages.json'
   return existsSync(normalizePath(join(cwd, 'src')))
     ? 'src/pages.json'
     : 'pages.json'
@@ -23,10 +23,12 @@ export function getPageJsonPath(cwd = process.cwd()): 'src/pages.json' | 'pages.
 export function resolveOptions(userOptions: UserOptions = {}): ResolvedOptions {
   const { dts = true, ...rest } = userOptions
   const options = {
-    layout: 'default',
-    layoutDir: 'src/layouts',
-    cwd: process.cwd(),
-    ...rest,
+    layout: rest.layout ?? 'default',
+    // uni-app-x uses the project root structure. Other projects use `src`.
+    layoutDir: rest.layoutDir ?? (isUniAppX()
+      ? 'layouts'
+      : 'src/layouts'),
+    cwd: rest.cwd ?? process.cwd(),
   }
 
   let dtsPath: string | false = false
@@ -125,6 +127,22 @@ export function parsePagesJson(content: string, platform: string): Record<string
     defines.push('MP')
   if (name === 'H5' || name === 'WEB')
     defines.push('H5', 'WEB')
+  // uni-app-x adds sub-platforms and x-specific compile flags.
+  // DCloud accepts both hyphen and underscore forms.
+  if (name === 'APP' || name.startsWith('APP-')) {
+    const appPlatform = process.env.UNI_APP_PLATFORM
+      || (process.env.UNI_UTS_PLATFORM?.startsWith('app-')
+        ? process.env.UNI_UTS_PLATFORM.slice('app-'.length)
+        : '')
+    if (appPlatform) {
+      const appDefine = `APP-${appPlatform.toUpperCase()}`
+      defines.push(appDefine, appDefine.replace(/-/g, '_'))
+    }
+  }
+  if (isUniAppX())
+    defines.push('UNI-APP-X', 'UNI_APP_X')
+  if (isUniAppXVapor())
+    defines.push('VUE3-VAPOR', 'VUE3_VAPOR')
   return parseJsonu(content).evaluate<Record<string, any>>(name, defines)
 }
 
@@ -134,18 +152,19 @@ export function getTarget(
   layout = 'default',
   cwd = process.cwd(),
 ): false | Required<Page> {
-  if (!(resolvePath.endsWith('.vue') || resolvePath.endsWith('.nvue')))
+  if (!pageExtensions.some(ext => resolvePath.endsWith(ext)))
     return false
 
-  const hasSrcDir = slash(resolvePath).includes(join(cwd, 'src'))
-
-  const relativePath = relative(join(cwd, hasSrcDir ? 'src' : ''), resolvePath)
+  const relativePath = normalizePath(relative(cwd, resolvePath))
+  const pagePath = relativePath.startsWith('src/')
+    ? relativePath.slice('src/'.length)
+    : relativePath
   const fileWithoutExt = path.basename(
-    relativePath,
-    path.extname(relativePath),
+    pagePath,
+    path.extname(pagePath),
   )
   const pathWithoutExt = normalizePath(
-    path.join(path.dirname(relativePath), fileWithoutExt),
+    path.join(path.dirname(pagePath), fileWithoutExt),
   )
 
   const page = pages.find(p => normalizePath(p.path) === pathWithoutExt)
@@ -226,6 +245,7 @@ export async function parseSFC(code: string): Promise<SFCDescriptor> {
     return (
       VueParser(code, {
         pad: 'space',
+        ignoreEmpty: false,
       }).descriptor
       // for @vue/compiler-sfc ^2.7
       || (VueParser as any)({
@@ -253,11 +273,10 @@ export async function invalidateAndReload(filePath: string, server: ViteDevServe
   await server.reloadModule(module)
 }
 
-/** Whether a watcher path is a `.vue` file inside the layouts directory. */
+/** Whether a watcher path is a layout file inside the layouts directory. */
 export function isLayoutFile(filePath: string, layoutDirPath: string): boolean {
   const normalizedPath = normalizePath(filePath)
-  // `scanLayouts` only picks up `.vue`, so other extensions are not layouts
-  if (!normalizedPath.endsWith('.vue'))
+  if (!layoutExtensions.some(ext => normalizedPath.endsWith(ext)))
     return false
 
   // the separator keeps a sibling like `src/layouts-old/x.vue` out

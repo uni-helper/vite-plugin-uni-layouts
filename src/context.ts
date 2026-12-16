@@ -1,16 +1,19 @@
 import type { AttributeNode, DirectiveNode, ElementNode, SimpleExpressionNode, TemplateChildNode } from '@vue/compiler-core'
+import type { SFCDescriptor } from '@vue/compiler-sfc'
 import type { FSWatcher } from 'chokidar'
 import type { ResolvedConfig, ViteDevServer } from 'vite'
 import type { Layout, Page, ResolvedOptions } from './types'
-import { resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
+import process from 'node:process'
 import { isMp } from '@uni-helper/uni-env'
 import MagicString from 'magic-string'
 import { kebabCase } from 'scule'
 import { normalizePath } from 'vite'
-import { runtimeModuleCode, virtualModuleId } from './constant'
+import { pageExtensions, runtimeModuleCode, virtualModuleId } from './constant'
 import { writeDeclaration } from './declaration'
 import { scanLayouts } from './scan'
-import { findLayoutRefName, getPagesWithChangedLayout, getSourceUrl, getTarget, invalidateAndReload, isLayoutFile, loadPagesJson, parseSFC } from './utils'
+import { isUniAppXVapor } from './uni-app-x'
+import { findLayoutRefName, getPageJsonPath, getPagesWithChangedLayout, getSourceUrl, getTarget, invalidateAndReload, isLayoutFile, loadPagesJson, parseSFC } from './utils'
 
 /**
  * Finds `<uh-uni-layout>` at any depth. The transform rewrites only a direct
@@ -26,6 +29,57 @@ function findLayoutTag(children: TemplateChildNode[]): ElementNode | undefined {
     if (nested)
       return nested
   }
+}
+
+/** Return the source of default slot content. Named slot templates are excluded. */
+function getDefaultSlotSource(node: ElementNode): string {
+  const defaultSlot = node.children.filter((child) => {
+    if (child.type !== 1 || child.tagType !== 3)
+      return true
+    for (const prop of child.props) {
+      if (prop.type === 7 && prop.name === 'slot' && prop.arg?.type === 4)
+        return prop.arg.content === 'default'
+    }
+    return true
+  })
+  return defaultSlot.map(v => v.loc.source).join('\n')
+}
+
+/** Build the branch condition for a bound layout name. Both name forms match. */
+function getLayoutCondition(layout: Layout, bind: string): string {
+  // The parentheses keep a ternary or `||` in the binding out of the comparison.
+  return [layout.name, layout.kebabName]
+    .filter((name, index, names) => names.indexOf(name) === index)
+    .map(name => `(${bind}) === '${name}'`)
+    .join(' || ')
+}
+
+/** Whether a directive controls the element itself, not one of its attributes. */
+function isStructuralDirective(prop: AttributeNode | DirectiveNode): boolean {
+  return prop.type === 7 && ['if', 'else-if', 'else', 'for'].includes(prop.name)
+}
+
+/** Build the conditional layout chain shared by vapor and mini program pages. */
+function buildLayoutChain(
+  layouts: Layout[],
+  bind: string,
+  slotsSource: string,
+  defaultSlotSource: string,
+  propsSource: string,
+  getTag: (layout: Layout) => string,
+  onLayout?: (layout: Layout) => void,
+): string {
+  const branches = layouts.map((layout, index) => {
+    onLayout?.(layout)
+    const directive = index === 0
+      ? 'if'
+      : 'else-if'
+    const condition = getLayoutCondition(layout, bind)
+    const tag = getTag(layout)
+    return `<${tag} v-${directive}="${condition}"${propsSource}>${slotsSource}</${tag}>`
+  })
+  branches.push(`<template v-else>${defaultSlotSource}</template>`)
+  return branches.join('\n')
 }
 
 export class Context {
@@ -55,7 +109,7 @@ export class Context {
     this.pages = []
     this.layoutDirPath = resolve(options.cwd, options.layoutDir)
     this.layouts = scanLayouts(this.layoutDirPath)
-    this.pageJsonPath = 'src/pages.json'
+    this.pageJsonPath = getPageJsonPath(options.cwd)
   }
 
   setupViteServer(server: ViteDevServer): void {
@@ -69,7 +123,9 @@ export class Context {
   async setupWatcher(watcher: FSWatcher): Promise<void> {
     watcher.on('change', async (path) => {
       // chokidar reports native paths, and Windows uses `\`
-      if (!normalizePath(path).endsWith(this.pageJsonPath))
+      const normalizedPath = normalizePath(path)
+      const normalizedPageJsonPath = normalizePath(this.pageJsonPath)
+      if (normalizedPath !== normalizedPageJsonPath && !normalizedPath.endsWith(`/${normalizedPageJsonPath}`))
         return
 
       const prePages = this.pages
@@ -114,9 +170,9 @@ export class Context {
     }
   }
 
-  /** Invalidate both possible sources of a page: `.vue` and `.nvue`. */
+  /** Invalidate every source extension a page can use. */
   async reloadPage(page: Page, server: ViteDevServer): Promise<void> {
-    for (const ext of ['.vue', '.nvue'])
+    for (const ext of pageExtensions)
       await invalidateAndReload(getSourceUrl(this.pageJsonPath, `${page.path}${ext}`), server)
   }
 
@@ -212,6 +268,12 @@ export class Context {
     if (!page)
       return
 
+    const vapor = isUniAppXVapor()
+    if (path.endsWith('.uvue') && !vapor) {
+      console.warn(`[vite-plugin-uni-layouts] page "${page.path}" is a .uvue page outside uni-app-x vapor mode; VDOM mode is not supported, enable vapor mode, rendering the page without a layout`)
+      return
+    }
+
     let pageLayoutName: unknown = page.layout
     let pageLayout: Layout | undefined
 
@@ -247,12 +309,24 @@ export class Context {
     const disabled = typeof pageLayoutName === 'boolean' && !pageLayoutName
 
     const sfc = await parseSFC(code)
+    const setupLang = sfc.scriptSetup?.lang?.trim().toLowerCase()
+    if (vapor) {
+      if (setupLang === 'uts' || sfc.script?.lang?.trim().toLowerCase() === 'uts') {
+        console.warn(`[vite-plugin-uni-layouts] page "${page.path}" uses UTS, which is not supported; use TypeScript instead, rendering the page without a layout`)
+        return
+      }
+      if (sfc.script) {
+        console.warn(`[vite-plugin-uni-layouts] page "${page.path}" uses a plain <script> block, which is not supported in vapor mode; use <script setup>, rendering the page without a layout`)
+        return
+      }
+    }
     const ms = new MagicString(code)
+    const usedLayouts = new Set<Layout>()
     const setupCode = sfc.scriptSetup?.loc.source
     // the page reads the layout instance through this ref, so the wrapper needs
     // to carry it; the mini program resolves the name against setup bindings
     const layoutRefName = setupCode
-      ? findLayoutRefName(setupCode, sfc.scriptSetup?.lang)
+      ? findLayoutRefName(setupCode, setupLang || (vapor ? 'ts' : undefined))
       : undefined
     const layoutRefProp = layoutRefName
       ? `ref="${layoutRefName}"`
@@ -284,7 +358,7 @@ export class Context {
       if (!dynamicLayoutNode)
         return
 
-      ms.overwrite(dynamicLayoutNode.loc.start.offset, dynamicLayoutNode.loc.end.offset, this.generateDynamicLayout(dynamicLayoutNode, layoutRefProp))
+      ms.overwrite(dynamicLayoutNode.loc.start.offset, dynamicLayoutNode.loc.end.offset, this.generateDynamicLayout(dynamicLayoutNode, layoutRefProp, layout => usedLayouts.add(layout)))
     }
     else {
       if (sfc.template?.loc.start.offset && sfc.template?.loc.end.offset) {
@@ -308,11 +382,21 @@ export class Context {
         const before = pageMetas
           ? `${pageMetas}\n`
           : ''
-        ms.overwrite(templateStart, sfc.template.loc.end.offset, `\n${before}<layout-${pageLayout?.kebabName}-uni ${layoutRefProp}>${pageContent}</layout-${pageLayout?.kebabName}-uni>\n`)
+        const layoutTag = vapor && pageLayout
+          ? this.vaporComponentName(pageLayout)
+          : `layout-${pageLayout?.kebabName}-uni`
+        if (vapor && pageLayout)
+          usedLayouts.add(pageLayout)
+        const wrapperAttrs = layoutRefProp
+          ? ` ${layoutRefProp}`
+          : vapor ? '' : ' '
+        ms.overwrite(templateStart, sfc.template.loc.end.offset, `\n${before}<${layoutTag}${wrapperAttrs}>${pageContent}</${layoutTag}>\n`)
       }
     }
 
     if (ms.hasChanged()) {
+      if (vapor)
+        this.injectLayoutImports(ms, code, sfc, [...usedLayouts], path)
       const map = ms.generateMap({
         source: path,
         file: `${path}.map`,
@@ -332,6 +416,62 @@ export class Context {
     return this.layouts.find(layout => layout.name === name || layout.kebabName === name)
   }
 
+  /** Component binding and tag name for a layout in vapor mode. */
+  private vaporComponentName(layout: Layout): string {
+    return `Layout${layout.pascalName}Uni`
+  }
+
+  /**
+   * Import specifier from a page to a layout file.
+   * Use the `@/` alias inside `UNI_INPUT_DIR`. Use a relative path in other cases.
+   */
+  private getLayoutImportPath(layoutPath: string, pagePath: string): string {
+    const file = normalizePath(layoutPath)
+    const inputDir = process.env.UNI_INPUT_DIR
+    if (inputDir) {
+      const root = `${normalizePath(inputDir).replace(/\/$/, '')}/`
+      if (file.startsWith(root))
+        return `@/${file.slice(root.length)}`
+    }
+    const relativePath = normalizePath(relative(dirname(pagePath), layoutPath))
+    return relativePath.startsWith('.')
+      ? relativePath
+      : `./${relativePath}`
+  }
+
+  /**
+   * Add layout component imports to the page script setup.
+   * Vapor compiles components from setup bindings. A page without a script block
+   * gets a new `<script setup lang="ts">` block.
+   */
+  private injectLayoutImports(
+    ms: MagicString,
+    code: string,
+    sfc: SFCDescriptor,
+    layouts: Layout[],
+    pagePath: string,
+  ): void {
+    if (!layouts.length)
+      return
+    const declarations = layouts
+      .map(layout => `import ${this.vaporComponentName(layout)} from "${this.getLayoutImportPath(layout.path, pagePath)}"`)
+      .join('\n')
+    const scriptSetup = sfc.scriptSetup
+    if (!scriptSetup) {
+      ms.prepend(`<script setup lang="ts">\n${declarations}\n</script>\n`)
+      return
+    }
+    const start = scriptSetup.loc.start.offset
+    const hasCrlf = code.startsWith('\r\n', start)
+    const hasNewline = hasCrlf || code[start] === '\n'
+    const insertAt = start + (hasCrlf
+      ? 2
+      : hasNewline ? 1 : 0)
+    ms.appendLeft(insertAt, hasNewline
+      ? `${declarations}\n`
+      : `\n${declarations}\n`)
+  }
+
   /**
    * Component names a layout is registered under. The kebab name is the tag
    * used in templates and on the mini program; the camelCase name is what a
@@ -345,6 +485,15 @@ export class Context {
       : [kebab, camel]
   }
 
+  /** Find a static layout and warn when the layout does not exist. */
+  private findStaticLayout(node: AttributeNode): Layout | undefined {
+    const name = node.value?.content ?? ''
+    const layout = this.findLayout(name)
+    if (!layout)
+      console.warn(`[vite-plugin-uni-layouts] <uh-uni-layout> uses the layout "${name}", which does not exist, so it renders nothing`)
+    return layout
+  }
+
   /**
    * Kebab component suffix for a static `name`. An unknown name keeps the raw
    * value so the tag stays where the user wrote it, with a warning instead of a
@@ -352,10 +501,7 @@ export class Context {
    */
   private staticLayoutName(node: AttributeNode): string {
     const name = node.value?.content ?? ''
-    const layout = this.findLayout(name)
-    if (!layout)
-      console.warn(`[vite-plugin-uni-layouts] <uh-uni-layout> uses the layout "${name}", which does not exist, so it renders nothing`)
-    return layout?.kebabName ?? name
+    return this.findStaticLayout(node)?.kebabName ?? name
   }
 
   async virtualModule(): Promise<string> {
@@ -380,7 +526,7 @@ ${runtimeModuleCode}export default {
 }`
   }
 
-  generateDynamicLayout(node: ElementNode, layoutRefProp = ''): string {
+  generateDynamicLayout(node: ElementNode, layoutRefProp = '', onLayout?: (layout: Layout) => void): string {
     const staticLayoutNameBind = node.props.find(
       v => v.type === 6 && v.name === 'name' && v.value?.content,
     ) as AttributeNode
@@ -388,10 +534,15 @@ ${runtimeModuleCode}export default {
       v => v.type === 7 && v.name === 'bind' && v.arg?.type === 4 && v.arg?.content === 'name' && v.exp?.type === 4 && v.exp.content,
     ) as DirectiveNode
     const slotsSource = node.children.map(v => v.loc.source).join('\n')
-    const nodeProps = node.props.filter(prop => !(prop === dynamicLayoutNameBind || prop === staticLayoutNameBind)).map(v => v.loc.source)
+    const propsWithoutName = node.props.filter(prop => !(prop === dynamicLayoutNameBind || prop === staticLayoutNameBind))
+    const nodeProps = propsWithoutName.map(v => v.loc.source)
+    const structuralProps = node.props.filter(isStructuralDirective)
+    const chainProps = propsWithoutName.filter(prop => !isStructuralDirective(prop)).map(v => v.loc.source)
 
-    if (!(staticLayoutNameBind || dynamicLayoutNameBind))
+    if (!(staticLayoutNameBind || dynamicLayoutNameBind)) {
       console.warn('[vite-plugin-uni-layouts] Dynamic layout not found name bind')
+      return node.loc.source
+    }
 
     // the page side ref lands on the tag that actually renders; the other
     // branches of the mini program chain are never mounted. A ref written on
@@ -399,6 +550,48 @@ ${runtimeModuleCode}export default {
     const hasOwnRef = node.props.some(prop => (prop.type === 6 && prop.name === 'ref')
       || (prop.type === 7 && prop.name === 'bind' && prop.arg?.type === 4 && prop.arg.content === 'ref'))
     const refProp = hasOwnRef ? '' : layoutRefProp
+    const vapor = isUniAppXVapor()
+    const wrapChain = (chain: string): string => structuralProps.length
+      ? `<template ${structuralProps.map(prop => prop.loc.source).join(' ')}>\n${chain}\n</template>`
+      : chain
+
+    if (vapor) {
+      const props: string[] = [...nodeProps]
+      if (refProp)
+        props.push(refProp)
+      const propsSource = props.length
+        ? ` ${props.join(' ')}`
+        : ''
+      if (staticLayoutNameBind) {
+        const layout = this.findStaticLayout(staticLayoutNameBind)
+        if (!layout) {
+          const name = staticLayoutNameBind.value?.content ?? ''
+          return `<layout-${name}-uni${propsSource}>${slotsSource}</layout-${name}-uni>`
+        }
+        onLayout?.(layout)
+        const tag = this.vaporComponentName(layout)
+        return `<${tag}${propsSource}>${slotsSource}</${tag}>`
+      }
+
+      const chainPropsWithRef = [...chainProps]
+      if (refProp)
+        chainPropsWithRef.push(refProp)
+      const chainPropsSource = chainPropsWithRef.length
+        ? ` ${chainPropsWithRef.join(' ')}`
+        : ''
+      const bind = (dynamicLayoutNameBind.exp as SimpleExpressionNode).content
+      const defaultSlotSource = getDefaultSlotSource(node)
+      const chain = buildLayoutChain(
+        this.layouts,
+        bind,
+        slotsSource,
+        defaultSlotSource,
+        chainPropsSource,
+        layout => this.vaporComponentName(layout),
+        onLayout,
+      )
+      return wrapChain(chain)
+    }
 
     if (isMp) {
       const props: string[] = [...nodeProps]
@@ -409,31 +602,20 @@ ${runtimeModuleCode}export default {
         return `<layout-${layout}-uni ${props.join(' ')}>${slotsSource}</layout-${layout}-uni>`
       }
 
+      const chainPropsWithRef = [...chainProps]
+      if (refProp)
+        chainPropsWithRef.push(refProp)
       const bind = (dynamicLayoutNameBind.exp as SimpleExpressionNode).content
-      const defaultSlot = node.children.filter((v) => {
-        if (v.type === 1 && v.tagType === 3) {
-          const slot = v.props.find(v => v.type === 7 && v.name === 'slot' && v.arg?.type === 4) as any
-          if (slot)
-            return slot.arg.content === 'default'
-        }
-        return v
-      })
-      const defaultSlotSource = defaultSlot.map(v => v.loc.source).join('\n')
-      const layouts = this.layouts.map((layout, index) => {
-        const directive = index === 0
-          ? 'if'
-          : 'else-if'
-        // the parentheses keep a ternary or `||` in the binding out of the
-        // comparison; the bound value may be either form of the layout name
-        const condition = [layout.name, layout.kebabName]
-          .filter((name, nameIndex, names) => names.indexOf(name) === nameIndex)
-          .map(name => `(${bind}) === '${name}'`)
-          .join(' || ')
-        return `<layout-${layout.kebabName}-uni v-${directive}="${condition}" ${props.join(' ')}>${slotsSource}</layout-${layout.kebabName}-uni>`
-      })
-      layouts.push(`<template v-else>${defaultSlotSource}</template>`)
-
-      return layouts.join('\n')
+      const defaultSlotSource = getDefaultSlotSource(node)
+      const chain = buildLayoutChain(
+        this.layouts,
+        bind,
+        slotsSource,
+        defaultSlotSource,
+        ` ${chainPropsWithRef.join(' ')}`,
+        layout => `layout-${layout.kebabName}-uni`,
+      )
+      return wrapChain(chain)
     }
     else {
       const props: string[] = [...nodeProps]
@@ -451,6 +633,8 @@ ${runtimeModuleCode}export default {
     code: string
     map: string
   } | undefined> {
+    if (!this.layouts.length)
+      return
     // the injection point follows the uni-app main shape; without it the
     // imports below would register nothing and every page would lose its layout
     const injection = /(createApp[\s\S]*?)(return\s*\{\s*app)/

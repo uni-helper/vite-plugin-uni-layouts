@@ -4,6 +4,8 @@ import process from 'node:process'
 import { camelCase, kebabCase, pascalCase, splitByCase } from 'scule'
 import { globSync } from 'tinyglobby'
 import { normalizePath } from 'vite'
+import { layoutExtensions } from './constant'
+import { isUniAppX } from './uni-app-x'
 
 /**
  * Names derived from a file name end up in generated code: `Layout_<Pascal>_Uni`
@@ -13,16 +15,26 @@ import { normalizePath } from 'vite'
  */
 const VALID_NAME = /^[\p{L}\p{N}_$]+$/u
 
-export function scanLayouts(dir = 'src/layouts', cwd = process.cwd()): Layout[] {
+export function scanLayouts(
+  dir = isUniAppX()
+    ? 'layouts'
+    : 'src/layouts',
+  cwd = process.cwd(),
+): Layout[] {
   dir = resolve(cwd, dir)
-  const files = globSync('**/*.vue', {
+  const uniAppX = isUniAppX()
+  const files = globSync(uniAppX
+    ? layoutExtensions.map(ext => `**/*${ext}`)
+    : '**/*.vue', {
     onlyFiles: true,
     ignore: ['node_modules', '.git', '**/__*__/*'],
     cwd: dir,
   })
   files.sort()
 
-  const layouts: Layout[] = []
+  // Several files can derive the same layout name. Keep one layout so generated
+  // imports and component names stay unique. In uni-app-x, a `.uvue` layout wins.
+  const layoutsByName = new Map<string, Layout>()
 
   for (const file of files) {
     const filePath = normalizePath(join(dir, file))
@@ -52,12 +64,17 @@ export function scanLayouts(dir = 'src/layouts', cwd = process.cwd()): Layout[] 
       console.warn(`[vite-plugin-uni-layouts] "${filePath}" derives the layout name "${camelName}", which cannot be used in generated code, skipping it`)
       continue
     }
-    layouts.push({
+    const layout: Layout = {
       name: camelName,
       path: filePath,
       pascalName,
       kebabName,
-    })
+    }
+    const existing = layoutsByName.get(camelName)
+    if (!existing || (uniAppX && !existing.path.endsWith('.uvue') && filePath.endsWith('.uvue')))
+      layoutsByName.set(camelName, layout)
   }
-  return layouts
+  return [
+    ...layoutsByName.values(),
+  ]
 }

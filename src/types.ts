@@ -5,8 +5,9 @@ export interface Options {
    */
   layout: string
   /**
-   * layout dir
-   * @default "src/layouts"
+   * Layout directory.
+   * uni-app-x projects use `layouts`. Other projects use `src/layouts`.
+   * @default "src/layouts" (or "layouts" in uni-app-x)
    */
   layoutDir: string
   /**

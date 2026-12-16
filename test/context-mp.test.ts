@@ -34,6 +34,32 @@ const layout = useUhUniLayoutRef()
     expect(branch).toContain('ref="layout"')
 })
 
+it('moves structural directives onto a wrapper around the mini program chain', async () => {
+  vi.stubEnv('UNI_PLATFORM', 'mp-weixin')
+  vi.resetModules()
+  const { Context } = await import('../src/context')
+  const { resolveOptions } = await import('../src/utils')
+
+  const ctx = new Context(resolveOptions({
+    cwd: resolve(__dirname, 'fixtures'),
+  }))
+  const code = await ctx.transform(
+    `<script setup>
+const show = true
+const layoutName = 'default'
+</script>
+<template>
+  <uh-uni-layout v-if="show" :name="layoutName">
+    <main></main>
+  </uh-uni-layout>
+</template>`,
+    `${ctx.options.cwd}/src/pages/index/disabled.vue`,
+  )
+
+  expect(code!.code).toContain('<template v-if="show">')
+  expect(code!.code).not.toContain('v-if="show" v-if=')
+})
+
 it('matches both forms of the layout name and keeps the binding intact', async () => {
   vi.stubEnv('UNI_PLATFORM', 'mp-weixin')
   vi.resetModules()
