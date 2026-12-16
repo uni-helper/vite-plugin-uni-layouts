@@ -3,18 +3,6 @@
   "type": "module",
   "version": "0.4.1",
   "packageManager": "pnpm@12.16.1",
-  "devEngines": {
-    "runtime": {
-      "name": "node",
-      "version": "26",
-      "onFail": "warn"
-    },
-    "packageManager": {
-      "name": "pnpm",
-      "version": "12.16.1",
-      "onFail": "warn"
-    }
-  },
   "description": "Customizable layouts framework for uni-app applications using Vite.",
   "author": "KeJun",
   "license": "MIT",
