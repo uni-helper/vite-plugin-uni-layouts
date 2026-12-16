@@ -17,7 +17,7 @@
   <a href="https://github.com/ModyQyW"><img src="https://img.shields.io/badge/Maintainer-ModyQyW-blue?style=for-the-badge" alt="Maintainer"></a>
 </p>
 
-Vite 下 uni-app 的可定制布局框架。构建时扫描 `src/layouts`，把布局组件全局注册，再按页面配置把页面模板包进对应布局。
+Vite 下 uni-app 的可定制布局框架。构建时扫描 `src/layouts`，把布局组件全局注册，再按页面配置把页面模板包进对应布局。也支持 uni-app x 蒸汽模式、TypeScript 和 `.uvue` 页面。
 
 不想看文档？直接问 AI 🤖 <a href="https://deepwiki.com/uni-helper/vite-plugin-uni-layouts"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
 
@@ -125,6 +125,8 @@ export default defineConfig({
 | `src/layouts/blog/posts.vue` | `blogPosts` |
 | `src/layouts/the/nesting/layout.vue` | `theNestingLayout` |
 
+多个文件推导出同一个布局名时，插件使用排序后的第一个文件。uni-app x 项目优先使用 `.uvue` 文件。
+
 自 v0.3 起，没有布局目录（`layoutDir` 写错、目录为空）时插件会警告一次，所有页面都不套布局。页面写的布局名不存在时也会警告，只有这一页不套布局。
 
 要指定布局文件所在目录，需要调整 `layoutDir` 选项，详见[插件配置](#插件配置)。
@@ -222,6 +224,7 @@ definePage({
 - 下划线写法，例如 `MP_WEIXIN`。
 - 平台组与别名：`APP`、`MP`、`H5`、`WEB`。
 - Vue 版本：默认 `VUE3`。环境变量 `UNI_USING_VUE3` 为 `false` 时改为 `VUE2`。
+- uni-app x：项目注入 `UNI-APP-X` 和 `UNI_APP_X`；蒸汽模式注入 `VUE3-VAPOR` 和 `VUE3_VAPOR`；App 构建按 `UNI_APP_PLATFORM` 或 `UNI_UTS_PLATFORM` 注入 `APP-ANDROID` / `APP_ANDROID`、`APP-IOS` / `APP_IOS` 或 `APP-HARMONY` / `APP_HARMONY`。
 
 `pages.json` 本身必须是合法 JSON：每个分支之间也写逗号。插件读取失败时抛错，错误信息带文件路径。开发时编辑器保存到一半，插件保留上一次有效的页面列表，不中断编译。
 
@@ -416,11 +419,75 @@ const locked = ref(false)
 
 插件只处理页面模板顶层的 `<page-meta>`，写在其它节点里面的不受影响，也不会生效。`layout: false` 的页面模板不需要处理，页面本身就是根节点，`<page-meta>` 写在第一个位置即可。
 
+### uni-app-x
+
+插件支持 uni-app x 蒸汽模式、TypeScript 和 `.uvue` 文件。插件不支持 VDOM 模式和 UTS。
+
+#### 自动识别
+
+插件读取编译器设置的环境变量：
+
+| 环境变量 | 含义 |
+| --- | --- |
+| `UNI_APP_X=true` | 当前构建是 uni-app x 项目 |
+| `UNI_APP_X_DOM2=true` | 当前构建启用蒸汽模式 |
+
+使用 HBuilderX 或 uni-app 编译命令时，编译器会设置这两个变量。插件不需要额外选项。
+
+#### 目录约定
+
+uni-app x 项目使用项目根目录结构。插件自动使用以下默认值：
+
+| 项目 | 默认值 |
+| --- | --- |
+| `layoutDir` | `layouts` |
+| `pages.json` | `pages.json`（项目根目录） |
+| 声明文件 | `uni-layouts.d.ts`（项目根目录） |
+
+需要自定义布局目录时，显式传入 `layoutDir`。
+
+#### 布局文件
+
+布局目录可以同时放 `.uvue` 和 `.vue` 文件。两个文件推导出同一个布局名时，插件使用 `.uvue` 文件。布局名推导规则不变。
+
+#### 页面写法
+
+`.uvue` 页面使用 `<script setup>`。脚本不写 `lang` 时，插件按 TypeScript 解析。插件自动把布局组件导入页面 `<script setup>`：
+
+```vue
+<!-- pages/index/index.uvue -->
+<script setup>
+const title: string = '首页'
+</script>
+
+<template>
+  <view>首页</view>
+</template>
+```
+
+转换后的页面使用本地布局组件标签 `Layout<PascalName>Uni`。例如 `layouts/default.uvue` 对应 `LayoutDefaultUni`。页面没有脚本块时，插件添加 `<script setup lang="ts">` 并写入导入。
+
+页面写了 `layout: false` 时，动态布局规则继续生效。`<uh-uni-layout>` 改写为直接布局组件标签。绑定 `:name` 时，插件为每个布局生成 `v-if` 分支，并用默认插槽内容作为兜底。标签上的 `v-if`、`v-else-if`、`v-else` 和 `v-for` 移到外层 `<template>`。
+
+以下输入不受支持。插件报告警告并跳过页面：
+
+| 输入 | 插件行为 |
+| --- | --- |
+| VDOM 模式的 `.uvue` 页面 | 报告警告，页面不套布局 |
+| `.uvue` 页面或 `<script>` 使用 `lang="uts"` | 报告警告，页面不套布局 |
+| 蒸汽模式页面含普通 `<script>` 块 | 报告警告，页面不套布局 |
+
+`main.ts` 和 `main.js` 的全局注册注入继续生效。`main.uts` 属于 UTS，不受支持。
+
+#### `useUhUniLayoutRef`
+
+`useUhUniLayoutRef` 在 `.uvue` 页面中继续可用。插件识别页面 `<script setup>` 顶层的标记变量，并把同名 `ref` 加到布局组件标签上。类型仍由 `dts` 生成的声明文件提供。
+
 ### 开发时热更新
 
 自 v0.3 起，改 pages.json 里某个页面的 `layout`，只有这一页重新编译，其他页面不动。
 
-在布局目录里新增或删除 `.vue`，插件会重扫布局，页面用上新布局，删掉的布局从页面模板里去掉。
+在布局目录里新增或删除 `.vue` 或 `.uvue` 文件，插件会重扫布局，页面用上新布局，删掉的布局从页面模板里去掉。
 
 `vite build --watch` 没有 dev server，pages.json 的变化只更新插件记下的页面列表，下一次构建生效。
 
@@ -436,7 +503,8 @@ interface UserOptions {
 
   /**
    * 布局文件所在目录，相对 `cwd`
-   * @default 'src/layouts'
+   * uni-app x 项目默认是 `layouts`，其他项目默认是 `src/layouts`
+   * @default 'src/layouts'（uni-app x 项目为 'layouts'）
    */
   layoutDir?: string
 
@@ -522,7 +590,7 @@ watch(layoutName, () => {
 
 ### 页面没有套上布局，也没有警告
 
-先确认页面配置：`layout: false` 的页面本来就不套布局。再确认路径，pages.json 里的 `path` 要和文件位置对上，插件只处理 `.vue` 和 `.nvue`。
+先确认页面配置：`layout: false` 的页面本来就不套布局。再确认路径，pages.json 里的 `path` 要和文件位置对上。插件处理 `.vue`、`.nvue` 和 `.uvue` 页面。
 
 用到 `web-view` 的页面拿不到布局，见[注意](#注意)。
 
@@ -552,11 +620,28 @@ watch(layoutName, () => {
 
 插件靠 `main.ts` 里的 `createApp(...)` 和 `return { app }` 定位注册布局组件的位置。控制台出现 `cannot find "createApp(...)" followed by "return { app }"` 时，说明入口不在这个形状里，布局组件没有注册，页面会没有布局。按 uni-app 的入口约定改回工厂函数，或者在 main 里 `import layoutPlugin from 'virtual:uni-layouts'`，再 `app.use(layoutPlugin)`。
 
+### uni-app x 页面没有套上布局
+
+确认项目启用蒸汽模式：`UNI_APP_X_DOM2=true`。VDOM 模式不受支持，插件会报告警告并跳过 `.uvue` 页面。
+
+再确认页面脚本使用 `<script setup>` 和 TypeScript。UTS 脚本和普通 `<script>` 块不受支持，插件会报告警告并跳过页面。
+
 ### 页面里有 uni-layout 时编译报错
 
 v0.3 起标签改名为 `<uh-uni-layout>`。旧名字 `uni-layout` 是 uni-app H5 的内置自定义元素，编译器会把它当普通元素，具名插槽的 `<template>` 永远拿不到 codegen，于是 H5 报 `Cannot read properties of undefined (reading 'type')`（dev 下是 `Codegen node is missing for element/if/for node`）。把标签改成 `<uh-uni-layout>` 即可，插件遇到旧标签会 warning 提醒。
 
 ## 破坏性更新
+
+### 0.5
+
+新增 uni-app x 蒸汽模式、TypeScript 和 `.uvue` 支持。不支持 VDOM 模式和 UTS。uni-app x 项目默认使用根目录结构：`layoutDir` 是 `layouts`，`pages.json` 和声明文件在项目根目录。
+
+其他变化：
+
+- 多个文件推导出同一个布局名时只保留一个。uni-app x 项目优先使用 `.uvue` 文件。
+- 蒸汽模式页面把布局组件导入 `<script setup>`。动态布局链的结构指令移到外层 `<template>`。
+- `pages.json` 条件编译支持 uni-app x 的平台和版本宏。
+- 没有布局时不再改写或警告 main 文件。修复 `src-*` 目录匹配、显式 `undefined` 选项和 watcher 路径匹配。
 
 ### 0.4.1
 

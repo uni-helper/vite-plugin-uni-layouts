@@ -15,12 +15,13 @@
 .
 ├── src/                  # 插件源码
 │   ├── index.ts          # Vite 插件入口：虚拟模块、main 注入、transform 分发
-│   ├── context.ts        # Context 类：页面模板改写、动态布局展开、虚拟模块代码
+│   ├── context.ts        # Context 类：页面模板改写、动态布局展开、蒸汽模式布局导入
 │   ├── scan.ts           # 扫描 layoutDir，推导布局组件名
 │   ├── utils.ts          # pages.json 读取、页面匹配、标记 ref 识别
+│   ├── uni-app-x.ts      # uni-app x 和蒸汽模式环境识别
 │   ├── types.ts          # 插件选项与布局元数据类型
 │   ├── declaration.ts    # 生成 uni-layouts.d.ts 声明文件
-│   └── constant.ts       # 虚拟模块 ID 与 useUhUniLayoutRef 的代码片段
+│   └── constant.ts       # 模块 ID、扩展名列表与 useUhUniLayoutRef 的代码片段
 ├── test/                 # vitest 测试（部分用快照断言）
 │   └── fixtures/         # 测试用布局与 pages.json
 ├── playground/           # 示例 uni-app 应用（workspace 成员，用于本地调试）
@@ -88,10 +89,13 @@ test/
 ├── resolve-options.test.ts               选项默认值与声明文件路径
 ├── scan-layouts.test.ts                  布局扫描与命名推导
 ├── setup-watcher.test.ts                 watcher 驱动的模块失效
+├── uni-app-x.test.ts                     uni-app x 选项、扫描、页面转换和条件编译
 └── fixtures/                             布局、pages.json 等测试夹具
 ```
 
 `test/fixtures` 在 eslint 里被整体忽略，夹具可以写得随意一些。快照文件在 `test/__snapshots__`，输出格式变了就先确认新输出对不对，再用 `pnpm exec vitest run -u` 更新，并在 PR 里说明原因。
+
+uni-app x 测试用临时目录建立根目录结构。每个用例结束后清理临时目录和环境变量。
 
 新增测试请断言行为，不要断言实现细节。
 
@@ -116,6 +120,7 @@ pnpm build → pnpm build:play:h5 → pnpm build:play:mp-weixin → pnpm lint �
 - 一个 PR 解决一个问题，不要夹带无关改动。
 - 新增选项、重构模块这类改动，先开 issue 讨论方案再动手。
 - 改插件选项或用法时，同步更新根 README；改构建或开发流程时，同步更新本文件和 `AGENTS.md`。
+- 注释用简短英文句子，文档用简短中文句子。
 
 ## 发布
 
