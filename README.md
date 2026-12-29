@@ -52,6 +52,8 @@ export default defineConfig({
 
 ### 和 vite-plugin-uni-pages 一起用
 
+本插件支持 `@uni-helper/vite-plugin-uni-pages` 的 `^0.6.2` 和 `^0.7.0` 两个版本范围。手写 `pages.json` 的项目可以不安装它。
+
 默认地，页面配置放在 `pages.json` 里，需要手动更新，比较麻烦。推荐使用 [@uni-helper/vite-plugin-uni-pages](https://github.com/uni-helper/vite-plugin-uni-pages) 自动扫描并生成 `pages.json`。
 
 ```ts
