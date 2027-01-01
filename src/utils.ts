@@ -62,12 +62,13 @@ export function loadPagesJson(path = 'src/pages.json', cwd = process.cwd()): Pag
       ? error.message
       : error}`, { cause: error })
   }
-  const { pages = [], subPackages = [] } = parsed
+  const { pages = [], subPackages, subpackages } = parsed
+  const resolvedSubPackages = subPackages || subpackages || []
 
   const loadedPages = [
     ...pages,
     // 分包页面的 path 相对分包目录，拼上 root 才是相对 src 的页面路径
-    ...subPackages
+    ...resolvedSubPackages
       .map(({ pages = [], root = '' }: { pages?: Page[], root?: string }) => {
         return pages.map(page => ({
           ...page,
@@ -242,20 +243,17 @@ export function findLayoutRefName(code: string, lang?: string): string | undefin
 
 export async function parseSFC(code: string): Promise<SFCDescriptor> {
   try {
-    return (
-      VueParser(code, {
-        pad: 'space',
-        ignoreEmpty: false,
-      }).descriptor
-      // for @vue/compiler-sfc ^2.7
-      || (VueParser as any)({
-        source: code,
-      })
-    )
+    return VueParser(code, {
+      pad: 'space',
+      ignoreEmpty: false,
+    }).descriptor
   }
-  catch {
+  catch (error) {
     throw new Error(
-      '[vite-plugin-uni-layouts] Vue3\'s "@vue/compiler-sfc" is required.',
+      `[vite-plugin-uni-layouts] Failed to parse SFC: ${error instanceof Error
+        ? error.message
+        : String(error)}`,
+      { cause: error },
     )
   }
 }

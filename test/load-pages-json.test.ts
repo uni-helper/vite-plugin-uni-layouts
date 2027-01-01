@@ -1,4 +1,6 @@
-import { resolve } from 'node:path'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { loadPagesJson, parsePagesJson } from '../src/utils'
 
@@ -269,5 +271,57 @@ describe('vue version defines', () => {
       ],
     })
     vi.unstubAllEnvs()
+  })
+})
+
+describe('nested conditions and subpackages', () => {
+  it('merges nested ifdef conditions with logical AND', () => {
+    const source = `{
+      "pages": [
+        // #ifdef H5
+        // #ifdef VUE3
+        { "path": "pages/h5-vue3" },
+        // #endif
+        // #endif
+        { "path": "pages/shared" }
+      ]
+    }`
+    expect(parsePagesJson(source, 'MP-WEIXIN')).toEqual({
+      pages: [
+        { path: 'pages/shared' },
+      ],
+    })
+    expect(parsePagesJson(source, 'H5')).toEqual({
+      pages: [
+        { path: 'pages/h5-vue3' },
+        { path: 'pages/shared' },
+      ],
+    })
+  })
+
+  it('loads lowercase subpackages entries identically to subPackages', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uni-layouts-subpackages-'))
+    try {
+      writeFileSync(join(dir, 'pages.json'), JSON.stringify({
+        pages: [
+          { path: 'pages/index/index' },
+        ],
+        subpackages: [
+          {
+            root: 'pages-sub',
+            pages: [
+              { path: 'detail/index', layout: 'posts' },
+            ],
+          },
+        ],
+      }))
+      expect(loadPagesJson('pages.json', dir)).toEqual([
+        { path: 'pages/index/index' },
+        { path: 'pages-sub/detail/index', layout: 'posts' },
+      ])
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
