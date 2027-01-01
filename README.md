@@ -633,6 +633,17 @@ v0.3 起标签改名为 `<uh-uni-layout>`。旧名字 `uni-layout` 是 uni-app H
 
 ## 破坏性更新
 
+### 0.6
+
+新增 `peerDependencies.vite`（`^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0`），并将 `@uni-helper/vite-plugin-uni-pages` 的可选 peer 范围扩展至 `^0.8.0`。
+
+其他变化：
+
+- `@uni-helper/jsonu` 升级到 `0.2.0`，同一容器内嵌套的 `#ifdef` / `#ifndef` 条件按 `&&` 合并判定，不再仅按最内层判定。
+- H5 端动态 `<uh-uni-layout :name="...">` 改为生成 `v-if` 与 `<template v-else>` 兜底分支，绑定假值时渲染默认插槽且清空布局 ref，同时把结构指令外提至外层 `<template>`。
+- `chokidar` 升级到 `6.x`（需 Node.js `>=20.19.0`，本包已要求 Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`）。
+- 支持 `pages.json` 小写 `subpackages`，并修复空 `<template></template>`、`<template #default>` / `<template v-slot>`、`:name` 含双引号表达式、`options.cwd` 匹配与 watcher 生命周期问题。
+
 ### 0.5
 
 新增 uni-app x 蒸汽模式、TypeScript 和 `.uvue` 支持。不支持 VDOM 模式和 UTS。uni-app x 项目默认使用根目录结构：`layoutDir` 是 `layouts`，`pages.json` 和声明文件在项目根目录。
