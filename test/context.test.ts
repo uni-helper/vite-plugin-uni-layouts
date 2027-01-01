@@ -1,5 +1,8 @@
+import { Buffer } from 'node:buffer'
 import { resolve } from 'node:path'
+import { compileTemplate } from '@vue/compiler-sfc'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createRenderer, defineComponent, ref } from 'vue'
 import { Context } from '../src/context'
 import { resolveOptions } from '../src/utils'
 
@@ -327,4 +330,155 @@ it('keeps transforming pages while pages.json is temporarily invalid', async () 
     `${broken.options.cwd}/src/pages/index/index.vue`,
   )
   expect(code).toBeUndefined()
+})
+
+it('wraps an empty template without throwing', async () => {
+  const code = await ctx.transform(
+    '<template></template>',
+    `${ctx.options.cwd}/src/pages/index/index.vue`,
+  )
+  expect(code?.code).toBe('<template>\n<layout-default-uni ></layout-default-uni>\n</template>')
+})
+
+it('guards H5 dynamic layout with v-if/v-else and hoists structural directives', async () => {
+  const code = await ctx.transform(
+    `<script setup>
+const layout = useUhUniLayoutRef()
+</script>
+<template>
+  <uh-uni-layout v-if="show" :name="layoutName">
+    <template #header>H</template>
+    <view>body</view>
+  </uh-uni-layout>
+</template>`,
+    `${ctx.options.cwd}/src/pages/index/disabled.vue`,
+  )
+  expect(code?.code).toContain('<template v-if="show">')
+  expect(code?.code).toContain('<component v-if="(layoutName)" ref="layout" :is="`layout-$' + '{layoutName}-uni`">')
+  expect(code?.code).toContain('<template v-else><view>body</view></template>')
+  expect(code?.code).not.toContain('v-if="show" v-if=')
+})
+
+it('renders default slot and leaves layout ref null when H5 dynamic name is falsy', async () => {
+  const transformed = await ctx.transform(
+    `<template>
+  <uh-uni-layout ref="layout" :name="layoutName">
+    <template #header>H</template>
+    <view>fallback</view>
+  </uh-uni-layout>
+</template>`,
+    `${ctx.options.cwd}/src/pages/index/disabled.vue`,
+  )
+  const templateMatch = transformed!.code.match(/<template>([\s\S]*)<\/template>/)
+  const compiled = compileTemplate({
+    id: 'h5-falsy',
+    filename: 'disabled.vue',
+    source: templateMatch![1],
+  })
+  expect(compiled.errors).toEqual([])
+
+  const vue = await import('vue')
+  const moduleSource = compiled.code.replace(
+    /^import \{([^}]+)\} from "vue"/m,
+    (_, specifiers: string) => `const {${specifiers.replaceAll(' as ', ': ')}} = globalThis.__uniLayoutsVueTest`,
+  )
+  const globals = globalThis as Record<string, unknown>
+  globals.__uniLayoutsVueTest = vue
+  let renderFn: any
+  try {
+    const mod = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString('base64')}`)
+    renderFn = mod.render
+  }
+  finally {
+    delete globals.__uniLayoutsVueTest
+  }
+  interface MockNode { tag?: string, text?: string, children: MockNode[] }
+  const { createApp } = createRenderer<MockNode, MockNode>({
+    createElement: tag => ({ tag, children: [] }),
+    createText: text => ({ text, children: [] }),
+    createComment: text => ({ text: `<!--${text}-->`, children: [] }),
+    setText: (node, text) => { node.text = text },
+    setElementText: (el, text) => {
+      el.children = [
+        { text, children: [] },
+      ]
+    },
+    insert: (child, parent) => { parent.children.push(child) },
+    remove: () => {},
+    patchProp: () => {},
+    parentNode: () => null,
+    nextSibling: () => null,
+  })
+
+  let layoutRef!: ReturnType<typeof ref>
+  const Comp = defineComponent({
+    setup() {
+      layoutRef = ref(null)
+      return { layoutName: false, layout: layoutRef }
+    },
+    render: renderFn,
+  })
+  const root: MockNode = { tag: 'root', children: [] }
+  createApp(Comp).mount(root)
+
+  const flatten = (node: MockNode): string[] => [
+    ...(node.tag
+      ? [node.tag]
+      : []),
+    ...(node.text
+      ? [node.text]
+      : []),
+    ...node.children.flatMap(flatten),
+  ]
+  const output = flatten(root)
+  expect(output).toContain('view')
+  expect(output).toContain('fallback')
+  expect(output).not.toContain('layout-false-uni')
+  expect(layoutRef.value).toBeNull()
+})
+
+it('unwraps explicit default slot templates inside dynamic layout fallback', async () => {
+  for (const [slotTag, expectedBody] of [
+    ['<template #default><view>named-default</view></template>', '<view>named-default</view>'],
+    ['<template v-slot><view>shorthand-default</view></template>', '<view>shorthand-default</view>'],
+  ] as const) {
+    const transformed = await ctx.transform(
+      `<template>
+  <uh-uni-layout :name="layoutName">
+    <template #header>H</template>
+    ${slotTag}
+    <template #[dynamicSlot]><view>skip</view></template>
+  </uh-uni-layout>
+</template>`,
+      `${ctx.options.cwd}/src/pages/index/disabled.vue`,
+    )
+    const templateMatch = transformed!.code.match(/<template>([\s\S]*)<\/template>/)
+    expect(templateMatch![1]).toContain(`<template v-else>${expectedBody}</template>`)
+    expect(templateMatch![1]).not.toContain('<template v-else><template')
+    const compiled = compileTemplate({
+      id: 'h5-default-slot',
+      filename: 'disabled.vue',
+      source: templateMatch![1],
+    })
+    expect(compiled.errors).toEqual([])
+  }
+})
+
+it('escapes double quotes in H5 dynamic layout binding expressions', async () => {
+  const transformed = await ctx.transform(
+    `<template>
+  <uh-uni-layout :name='isAdmin ? "camelLayout" : "default"'>
+    <view>body</view>
+  </uh-uni-layout>
+</template>`,
+    `${ctx.options.cwd}/src/pages/index/disabled.vue`,
+  )
+  const templateMatch = transformed!.code.match(/<template>([\s\S]*)<\/template>/)
+  expect(templateMatch![1]).toContain('&quot;camelLayout&quot;')
+  const compiled = compileTemplate({
+    id: 'h5-double-quote',
+    filename: 'disabled.vue',
+    source: templateMatch![1],
+  })
+  expect(compiled.errors).toEqual([])
 })

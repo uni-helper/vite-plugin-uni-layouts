@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { compileTemplate } from '@vue/compiler-sfc'
 import { afterEach, expect, it, vi } from 'vitest'
 
 afterEach(() => {
@@ -85,4 +86,39 @@ const admin = true
   // camelCase layout name and its kebab form select the same branch
   const binding = '(admin ? \'camelLayout\' : \'kebabLayout\')'
   expect(code!.code).toContain(`${binding} === 'camelLayout' || ${binding} === 'camel-layout'`)
+})
+
+it('unwraps default slot templates and escapes double quotes on mini program', async () => {
+  vi.stubEnv('UNI_PLATFORM', 'mp-weixin')
+  vi.resetModules()
+  const { Context } = await import('../src/context')
+  const { resolveOptions } = await import('../src/utils')
+
+  const ctx = new Context(resolveOptions({
+    cwd: resolve(__dirname, 'fixtures'),
+  }))
+  for (const [slotTag, expectedBody] of [
+    ['<template #default><view>default-body</view></template>', '<view>default-body</view>'],
+    ['<template v-slot><view>slot-body</view></template>', '<view>slot-body</view>'],
+  ] as const) {
+    const code = await ctx.transform(
+      `<template>
+  <uh-uni-layout :name='isAdmin ? "camelLayout" : "default"'>
+    <template #header>H</template>
+    ${slotTag}
+  </uh-uni-layout>
+</template>`,
+      `${ctx.options.cwd}/src/pages/index/disabled.vue`,
+    )
+
+    const templateMatch = code!.code.match(/<template>([\s\S]*)<\/template>/)
+    expect(templateMatch![1]).toContain('&quot;camelLayout&quot;')
+    expect(templateMatch![1]).toContain(`<template v-else>${expectedBody}</template>`)
+    const compiled = compileTemplate({
+      id: 'mp-chain',
+      filename: 'disabled.vue',
+      source: templateMatch![1],
+    })
+    expect(compiled.errors).toEqual([])
+  }
 })

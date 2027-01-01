@@ -2,6 +2,7 @@ import type { ViteDevServer } from 'vite'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { compileTemplate } from '@vue/compiler-sfc'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '../src/context'
 import { scanLayouts } from '../src/scan'
@@ -196,6 +197,28 @@ describe('uni-app-x vapor pages', () => {
 
     expect(result?.code).toContain('<template v-if="show">\n<LayoutDefaultUni v-if="(layoutName) === \'default\'"')
     expect(result?.code).not.toContain('v-if="show" v-if=')
+  })
+
+  it('unwraps default slot templates and escapes double quotes in vapor layout chains', async () => {
+    const root = await createProject()
+    enableVapor()
+    vi.stubEnv('UNI_INPUT_DIR', root)
+    const ctx = createContext(root)
+
+    const result = await ctx.transform(
+      `<template><uh-uni-layout :name='isPosts ? "posts" : "default"'><template #default><view>body</view></template></uh-uni-layout></template>`,
+      join(root, 'pages/index/dynamic.uvue'),
+    )
+
+    const templateMatch = result!.code.match(/<template>([\s\S]*)<\/template>/)
+    expect(templateMatch![1]).toContain('&quot;posts&quot;')
+    expect(templateMatch![1]).toContain('<template v-else><view>body</view></template>')
+    const compiled = compileTemplate({
+      id: 'vapor-chain',
+      filename: 'dynamic.uvue',
+      source: templateMatch![1],
+    })
+    expect(compiled.errors).toEqual([])
   })
 
   it('skips uvue pages in VDOM mode with a warning', async () => {

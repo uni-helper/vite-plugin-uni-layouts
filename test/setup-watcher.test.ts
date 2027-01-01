@@ -1,5 +1,5 @@
-import type { FSWatcher } from 'chokidar'
 import type { ViteDevServer } from 'vite'
+import type { WatcherLike } from '../src/context'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { expect, it, vi } from 'vitest'
@@ -45,12 +45,12 @@ function createServer() {
 
 function createWatcher() {
   const handlers: Record<string, Handler> = {}
-  const watcher = {
-    on: (event: string, handler: Handler) => {
-      handlers[event] = handler
+  const watcher: WatcherLike = {
+    on: (event, handler) => {
+      handlers[event] = handler as Handler
     },
   }
-  return { watcher: watcher as unknown as FSWatcher, handlers }
+  return { watcher, handlers }
 }
 
 function createContext() {
@@ -118,7 +118,7 @@ it.runIf(process.platform === 'win32')('matches pages.json when the path uses wi
     { path: 'pages/index/index', layout: 'kebabLayout' },
   ]
 
-  await handlers.change('C:\\project\\src\\pages.json')
+  await handlers.change(pagesJson.replaceAll('/', '\\'))
 
   expect(reloaded).toEqual(['/src/pages/index/index.vue'])
 })
@@ -179,4 +179,30 @@ it('ignores page files whose name only ends with pages.json', async () => {
 
   expect(reload).not.toHaveBeenCalled()
   reload.mockRestore()
+})
+
+it('ignores nested build-output pages.json files', async () => {
+  const ctx = createContext()
+  ctx.pageJsonPath = 'pages.json'
+  const { watcher, handlers } = createWatcher()
+  await ctx.setupWatcher(watcher)
+  const reload = vi.spyOn(ctx, 'reloadPages')
+
+  await expect(handlers.change(resolve(cwd, 'dist/dev/mp-weixin/pages.json'))).resolves.toBeUndefined()
+
+  expect(reload).not.toHaveBeenCalled()
+  reload.mockRestore()
+})
+
+it('reloads pages.json on add events and invalidates changed pages', async () => {
+  const ctx = createContext()
+  const { server, handlers, reloaded } = createServer()
+  ctx.setupViteServer(server)
+  ctx.pages = [
+    { path: 'pages/index/index', layout: 'kebabLayout' },
+  ]
+
+  await handlers.add(pagesJson)
+
+  expect(reloaded).toEqual(['/src/pages/index/index.vue'])
 })

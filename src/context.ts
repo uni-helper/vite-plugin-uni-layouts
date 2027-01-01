@@ -1,6 +1,5 @@
 import type { AttributeNode, DirectiveNode, ElementNode, SimpleExpressionNode, TemplateChildNode } from '@vue/compiler-core'
 import type { SFCDescriptor } from '@vue/compiler-sfc'
-import type { FSWatcher } from 'chokidar'
 import type { ResolvedConfig, ViteDevServer } from 'vite'
 import type { Layout, Page, ResolvedOptions } from './types'
 import { dirname, relative, resolve } from 'node:path'
@@ -14,6 +13,10 @@ import { writeDeclaration } from './declaration'
 import { scanLayouts } from './scan'
 import { isUniAppXVapor } from './uni-app-x'
 import { findLayoutRefName, getPageJsonPath, getPagesWithChangedLayout, getSourceUrl, getTarget, invalidateAndReload, isLayoutFile, loadPagesJson, parseSFC } from './utils'
+
+export interface WatcherLike {
+  on: (event: 'add' | 'change' | 'unlink', listener: (path: string) => void) => unknown
+}
 
 /**
  * Finds `<uh-uni-layout>` at any depth. The transform rewrites only a direct
@@ -31,26 +34,39 @@ function findLayoutTag(children: TemplateChildNode[]): ElementNode | undefined {
   }
 }
 
+/** Escape double quotes for expressions embedded inside double-quoted template attributes. */
+function escapeAttrValue(value: string): string {
+  return value.replaceAll('"', '&quot;')
+}
+
 /** Return the source of default slot content. Named slot templates are excluded. */
 function getDefaultSlotSource(node: ElementNode): string {
-  const defaultSlot = node.children.filter((child) => {
-    if (child.type !== 1 || child.tagType !== 3)
-      return true
-    for (const prop of child.props) {
-      if (prop.type === 7 && prop.name === 'slot' && prop.arg?.type === 4)
-        return prop.arg.content === 'default'
+  const parts: string[] = []
+  for (const child of node.children) {
+    if (child.type === 1 && child.tagType === 3) {
+      const slotDirective = child.props.find(
+        (prop): prop is DirectiveNode => prop.type === 7 && prop.name === 'slot',
+      )
+      if (slotDirective) {
+        const isDefaultSlot = !slotDirective.arg
+          || (slotDirective.arg.type === 4 && slotDirective.arg.isStatic && slotDirective.arg.content === 'default')
+        if (isDefaultSlot)
+          parts.push(...child.children.map(v => v.loc.source))
+        continue
+      }
     }
-    return true
-  })
-  return defaultSlot.map(v => v.loc.source).join('\n')
+    parts.push(child.loc.source)
+  }
+  return parts.join('\n')
 }
 
 /** Build the branch condition for a bound layout name. Both name forms match. */
 function getLayoutCondition(layout: Layout, bind: string): string {
+  const escapedBind = escapeAttrValue(bind)
   // The parentheses keep a ternary or `||` in the binding out of the comparison.
   return [layout.name, layout.kebabName]
     .filter((name, index, names) => names.indexOf(name) === index)
-    .map(name => `(${bind}) === '${name}'`)
+    .map(name => `(${escapedBind}) === '${name}'`)
     .join(' || ')
 }
 
@@ -120,28 +136,40 @@ export class Context {
     this.setupWatcher(server.watcher)
   }
 
-  async setupWatcher(watcher: FSWatcher): Promise<void> {
+  private isPageJsonFile(filePath: string): boolean {
+    // chokidar reports native paths, and Windows uses `\`
+    const normalizedPath = normalizePath(filePath)
+    const normalizedPageJsonPath = normalizePath(this.pageJsonPath)
+    const resolvedPageJsonPath = normalizePath(resolve(this.options.cwd, this.pageJsonPath))
+    return normalizedPath === resolvedPageJsonPath || normalizedPath === normalizedPageJsonPath
+  }
+
+  private async handlePageJsonChange(): Promise<void> {
+    const prePages = this.pages
+    this.reloadPages()
+
+    const server = this._server
+    if (!server)
+      return
+
+    // the wrapper a page gets comes from its `layout`, so only pages whose
+    // layout changed need to be transformed again
+    for (const page of getPagesWithChangedLayout(this.pages, prePages))
+      await this.reloadPage(page, server)
+  }
+
+  async setupWatcher(watcher: WatcherLike): Promise<void> {
     watcher.on('change', async (path) => {
-      // chokidar reports native paths, and Windows uses `\`
-      const normalizedPath = normalizePath(path)
-      const normalizedPageJsonPath = normalizePath(this.pageJsonPath)
-      if (normalizedPath !== normalizedPageJsonPath && !normalizedPath.endsWith(`/${normalizedPageJsonPath}`))
+      if (!this.isPageJsonFile(path))
         return
-
-      const prePages = this.pages
-      this.reloadPages()
-
-      const server = this._server
-      if (!server)
-        return
-
-      // the wrapper a page gets comes from its `layout`, so only pages whose
-      // layout changed need to be transformed again
-      for (const page of getPagesWithChangedLayout(this.pages, prePages))
-        await this.reloadPage(page, server)
+      await this.handlePageJsonChange()
     })
 
     watcher.on('add', async (path) => {
+      if (this.isPageJsonFile(path)) {
+        await this.handlePageJsonChange()
+        return
+      }
       if (!isLayoutFile(path, this.layoutDirPath))
         return
       await this.reloadLayouts()
@@ -361,7 +389,7 @@ export class Context {
       ms.overwrite(dynamicLayoutNode.loc.start.offset, dynamicLayoutNode.loc.end.offset, this.generateDynamicLayout(dynamicLayoutNode, layoutRefProp, layout => usedLayouts.add(layout)))
     }
     else {
-      if (sfc.template?.loc.start.offset && sfc.template?.loc.end.offset) {
+      if (sfc.template?.loc.start.offset !== undefined && sfc.template?.loc.end.offset !== undefined) {
         // `<page-meta>` only takes effect as the first node of a page, so render
         // it before the layout wrapper instead of inside it. Only top-level
         // nodes are hoisted; a nested one cannot work either way
@@ -371,6 +399,7 @@ export class Context {
         ) as ElementNode[]
         const pageMetas = pageMetaNodes.map(v => v.loc.source).join('\n')
         const templateStart = sfc.template.loc.start.offset
+        const templateEnd = sfc.template.loc.end.offset
         let pageContent = sfc.template.content
         // drop the page-meta nodes from the page content, walking from the end
         // so the offsets of the earlier nodes stay valid
@@ -390,7 +419,11 @@ export class Context {
         const wrapperAttrs = layoutRefProp
           ? ` ${layoutRefProp}`
           : vapor ? '' : ' '
-        ms.overwrite(templateStart, sfc.template.loc.end.offset, `\n${before}<${layoutTag}${wrapperAttrs}>${pageContent}</${layoutTag}>\n`)
+        const wrapped = `\n${before}<${layoutTag}${wrapperAttrs}>${pageContent}</${layoutTag}>\n`
+        if (templateStart === templateEnd)
+          ms.appendLeft(templateStart, wrapped)
+        else
+          ms.overwrite(templateStart, templateEnd, wrapped)
       }
     }
 
@@ -618,14 +651,27 @@ ${runtimeModuleCode}export default {
       return wrapChain(chain)
     }
     else {
-      const props: string[] = [...nodeProps]
-      if (refProp)
-        props.push(refProp)
-      if (staticLayoutNameBind)
+      if (staticLayoutNameBind) {
+        const props: string[] = [...nodeProps]
+        if (refProp)
+          props.push(refProp)
         props.push(`is="layout-${this.staticLayoutName(staticLayoutNameBind)}-uni"`)
-      else
-        props.push(`:is="\`layout-\${${(dynamicLayoutNameBind.exp as SimpleExpressionNode).content}}-uni\`"`)
-      return `<component ${props.join(' ')}>${slotsSource}</component>`
+        return `<component ${props.join(' ')}>${slotsSource}</component>`
+      }
+
+      const chainPropsWithRef = [...chainProps]
+      if (refProp)
+        chainPropsWithRef.push(refProp)
+      const chainPropsSource = chainPropsWithRef.length
+        ? ` ${chainPropsWithRef.join(' ')}`
+        : ''
+      const bind = escapeAttrValue((dynamicLayoutNameBind.exp as SimpleExpressionNode).content)
+      const defaultSlotSource = getDefaultSlotSource(node)
+      const chain = [
+        `<component v-if="(${bind})"${chainPropsSource} :is="\`layout-\${${bind}}-uni\`">${slotsSource}</component>`,
+        `<template v-else>${defaultSlotSource}</template>`,
+      ].join('\n')
+      return wrapChain(chain)
     }
   }
 
