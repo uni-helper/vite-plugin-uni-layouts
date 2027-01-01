@@ -52,7 +52,7 @@ export default defineConfig({
 
 ### 和 vite-plugin-uni-pages 一起用
 
-本插件支持 `@uni-helper/vite-plugin-uni-pages` 的 `^0.6.2` 和 `^0.7.0` 两个版本范围。手写 `pages.json` 的项目可以不安装它。
+本插件支持 `@uni-helper/vite-plugin-uni-pages` 的 `^0.6.2`、`^0.7.0` 和 `^0.8.0` 三个版本范围。手写 `pages.json` 的项目可以不安装它。
 
 默认地，页面配置放在 `pages.json` 里，需要手动更新，比较麻烦。推荐使用 [@uni-helper/vite-plugin-uni-pages](https://github.com/uni-helper/vite-plugin-uni-pages) 自动扫描并生成 `pages.json`。
 
@@ -228,7 +228,7 @@ definePage({
 - Vue 版本：默认 `VUE3`。环境变量 `UNI_USING_VUE3` 为 `false` 时改为 `VUE2`。
 - uni-app x：项目注入 `UNI-APP-X` 和 `UNI_APP_X`；蒸汽模式注入 `VUE3-VAPOR` 和 `VUE3_VAPOR`；App 构建按 `UNI_APP_PLATFORM` 或 `UNI_UTS_PLATFORM` 注入 `APP-ANDROID` / `APP_ANDROID`、`APP-IOS` / `APP_IOS` 或 `APP-HARMONY` / `APP_HARMONY`。
 
-`pages.json` 本身必须是合法 JSON：每个分支之间也写逗号。插件读取失败时抛错，错误信息带文件路径。开发时编辑器保存到一半，插件保留上一次有效的页面列表，不中断编译。
+`pages.json` 本身必须是合法 JSON：每个分支之间也写逗号。同一容器内嵌套的 `#ifdef` / `#ifndef` 条件按 `&&` 合并判定；分包字段同时支持 `subPackages` 和小写 `subpackages`。插件读取失败时抛错，错误信息带文件路径。开发时编辑器保存到一半，插件保留上一次有效的页面列表，不中断编译。
 
 如果使用 `@uni-helper/vite-plugin-uni-pages`，可以使用 `definePage` 的函数式写法。
 
@@ -236,8 +236,7 @@ definePage({
 <script setup lang="ts">
 definePage(({ define }) =>
   define({ layout: 'default' })
-    .ifdef('h5', { layout: 'home' }),
-)
+    .ifdef('h5', { layout: 'home' }))
 </script>
 ```
 
@@ -655,7 +654,7 @@ v0.3 起标签改名为 `<uh-uni-layout>`。旧名字 `uni-layout` 是 uni-app H
 
 读取行为有 4 点变化：
 
-- 嵌套条件按最内层判定。以前外层条件也参与，`#ifdef H5` 里再包 `#ifdef VUE3` 在 H5 之外也会生效。
+- 嵌套条件按 `&&` 合并判定（自 `@uni-helper/jsonu` 0.2.0 起；0.1.x 曾按最内层判定）。
 - `/* */` 块注释里的指令也生效。以前只认 `//`，`/* #ifdef H5 */` 两个平台都会保留。
 - 指令不成对时抛错。以前没闭合的 `#ifdef` 只打一条 warning，多余的 `#endif` 只警告。
 - `pages.json` 不是合法 JSON 时抛错，包括尾逗号与 BOM。以前尾逗号和 BOM 能通过。

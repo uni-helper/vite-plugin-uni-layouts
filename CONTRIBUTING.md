@@ -5,7 +5,7 @@
 ## 前置条件
 
 - [Node.js](https://nodejs.org/) 26（见仓库根目录 `.node-version`）
-- [pnpm](https://pnpm.io/) 12.16.1（见根 `package.json` 的 `packageManager` 和 `devEngines` 字段，建议配合 Corepack 启用）
+- [pnpm](https://pnpm.io/) 12.31.0（见根 `package.json` 的 `packageManager` 字段，建议配合 Corepack 启用）
 
 `package.json` 的 `engines` 允许 `^22.22.2 || ^24.15.0 || >=26.0.0`，CI 会在这几个大版本上各跑一遍。
 
@@ -85,11 +85,16 @@ test/
 ├── get-source-url.test.ts                页面模块 URL
 ├── is-layout-file.test.ts                布局文件判断
 ├── is-target.test.ts                     页面匹配
+├── layout-declaration-refresh.test.ts    布局增删后声明文件刷新
 ├── load-pages-json.test.ts               pages.json 与分包合并
+├── main-injection.test.ts                main 入口组件注册注入
+├── plugin.test.ts                        插件入口选项、cwd 过滤与 watcher 生命周期
 ├── resolve-options.test.ts               选项默认值与声明文件路径
 ├── scan-layouts.test.ts                  布局扫描与命名推导
 ├── setup-watcher.test.ts                 watcher 驱动的模块失效
+├── sub-package-layout.test.ts            分包页面按平台选择布局
 ├── uni-app-x.test.ts                     uni-app x 选项、扫描、页面转换和条件编译
+├── write-declaration-queue.test.ts       声明文件写入串行队列
 └── fixtures/                             布局、pages.json 等测试夹具
 ```
 
@@ -104,10 +109,10 @@ uni-app x 测试用临时目录建立根目录结构。每个用例结束后清�
 `.github/workflows/ci.yml` 在 Linux、macOS、Windows 三个系统上分别用 Node.js 22、24、26 跑一遍：
 
 ```text
-pnpm build → pnpm build:play:h5 → pnpm build:play:mp-weixin → pnpm lint → pnpm test → pnpm typecheck
+pnpm build → pnpm build:play:h5 → pnpm build:play:mp-weixin → pnpm lint → pnpm test → pnpm typecheck → pnpm -C playground run typecheck
 ```
 
-这六步在本地也能跑，提交前过一遍能省一次往返。CI 不跑 playground 的类型检查，改 playground 时本地补一条 `pnpm -C playground typecheck`。
+这七步在本地也能跑，提交前过一遍能省一次往返。
 
 ## 提交规范
 
