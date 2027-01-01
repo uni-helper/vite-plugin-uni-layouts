@@ -2,7 +2,7 @@
   "name": "@uni-helper/vite-plugin-uni-layouts",
   "type": "module",
   "version": "0.5.1",
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.31.0",
   "description": "Customizable layouts framework for uni-app applications using Vite.",
   "author": "KeJun",
   "license": "MIT",
@@ -50,7 +50,8 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@uni-helper/vite-plugin-uni-pages": "catalog:"
+    "@uni-helper/vite-plugin-uni-pages": "catalog:",
+    "vite": "^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0"
   },
   "peerDependenciesMeta": {
     "@uni-helper/vite-plugin-uni-pages": {

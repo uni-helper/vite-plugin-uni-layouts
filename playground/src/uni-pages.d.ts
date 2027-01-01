@@ -24,7 +24,7 @@ interface SwitchTabOptions {
   
 }
 
-type ReLaunchOptions = NavigateToOptions | SwitchTabOptions;
+type ReLaunchOptions = NavigateToOptions;
 
 declare interface Uni {
   navigateTo(options: UniNamespace.NavigateToOptions & NavigateToOptions): void;

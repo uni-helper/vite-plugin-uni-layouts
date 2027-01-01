@@ -1,6 +1,6 @@
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
-  - '@uni-helper/jsonu@0.1.1'
+  - '@uni-helper/*'
 
 trustPolicy: off
 shellEmulator: true
@@ -17,42 +17,41 @@ allowBuilds:
   esbuild: true
 
 catalog:
-  '@antfu/eslint-config': ^10.0.0
+  '@antfu/eslint-config': ^11.0.0
   '@dcloudio/types': ^3.4.32
-  '@dcloudio/uni-app': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-app-plus': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-automator': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-cli-shared': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-components': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-h5': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-mp-alipay': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-mp-baidu': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-mp-kuaishou': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-mp-lark': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-mp-qq': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-mp-toutiao': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-mp-weixin': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-quickapp-webview': 3.0.0-alpha-5030320261021002
-  '@dcloudio/uni-stacktracey': 3.0.0-alpha-5030320261021002
-  '@dcloudio/vite-plugin-uni': 3.0.0-alpha-5030320261021002
-  '@types/node': ^26.6.6
-  '@uni-helper/jsonu': ^0.1.1
-  '@uni-helper/plugin-uni': ^0.1.0
-  '@uni-helper/uni-env': ^0.3.3
-  '@uni-helper/vite-plugin-uni-pages': ^0.6.2 || ^0.7.0
+  '@dcloudio/uni-app': 3.0.0-5030920261208003
+  '@dcloudio/uni-app-plus': 3.0.0-5030920261208003
+  '@dcloudio/uni-automator': 3.0.0-5030920261208003
+  '@dcloudio/uni-cli-shared': 3.0.0-5030920261208003
+  '@dcloudio/uni-components': 3.0.0-5030920261208003
+  '@dcloudio/uni-h5': 3.0.0-5030920261208003
+  '@dcloudio/uni-mp-alipay': 3.0.0-5030920261208003
+  '@dcloudio/uni-mp-baidu': 3.0.0-5030920261208003
+  '@dcloudio/uni-mp-kuaishou': 3.0.0-5030920261208003
+  '@dcloudio/uni-mp-lark': 3.0.0-5030920261208003
+  '@dcloudio/uni-mp-qq': 3.0.0-5030920261208003
+  '@dcloudio/uni-mp-toutiao': 3.0.0-5030920261208003
+  '@dcloudio/uni-mp-weixin': 3.0.0-5030920261208003
+  '@dcloudio/uni-quickapp-webview': 3.0.0-5030920261208003
+  '@dcloudio/uni-stacktracey': 3.0.0-5030920261208003
+  '@dcloudio/vite-plugin-uni': 3.0.0-5030920261208003
+  '@types/node': ^26.6.12
+  '@uni-helper/jsonu': ^0.2.0
+  '@uni-helper/plugin-uni': ^0.1.2
+  '@uni-helper/uni-env': ^0.4.0
+  '@uni-helper/vite-plugin-uni-pages': ^0.6.2 || ^0.7.0 || ^0.8.0
   '@vue/compiler-core': ~3.4.38
   '@vue/compiler-sfc': ~3.4.38
-  ast-kit: ^3.0.0
+  ast-kit: ^3.0.1
   bumpp: ^12.3.0
-  chokidar: ^3.6.0
-  eslint: ^10.14.0
-  magic-string: ^1.4.5
+  chokidar: ^6.0.1
+  eslint: ^10.17.0
+  magic-string: ^1.5.4
   scule: ^1.3.0
   tinyglobby: ^0.2.17
-  tsdown: ^0.23.4
+  tsdown: ^0.23.13
   typescript: ^6.0.3
   vite: ^5.4.21
   vitest: ^3.2.7
   vue: ~3.4.38
-  vue-i18n: ^9.5.0
-  vue-tsc: ^3.3.14
+  vue-tsc: ^3.4.5

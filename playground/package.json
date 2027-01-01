@@ -49,8 +49,7 @@
     "@dcloudio/uni-mp-toutiao": "catalog:",
     "@dcloudio/uni-mp-weixin": "catalog:",
     "@dcloudio/uni-quickapp-webview": "catalog:",
-    "vue": "catalog:",
-    "vue-i18n": "catalog:"
+    "vue": "catalog:"
   },
   "devDependencies": {
     "@dcloudio/types": "catalog:",
