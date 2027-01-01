@@ -55,3 +55,6 @@ jobs:
 
       - name: Typecheck
         run: pnpm run typecheck
+
+      - name: Typecheck playground
+        run: pnpm -C playground run typecheck

@@ -13,7 +13,8 @@
     },
     {
       "path": "pages/index/disabled",
-      "type": "page"
+      "type": "page",
+      "layout": false
     },
     {
       "path": "pages/index/layout-ref",
